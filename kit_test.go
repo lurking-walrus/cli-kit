@@ -160,6 +160,23 @@ func TestLoginFallsBackToACodeWhenTheBrowserWontOpen(t *testing.T) {
 	}
 }
 
+func TestLoginStopsWaitingForACodeNobodyTypes(t *testing.T) {
+	s, c := setup(t)
+	open, w := io.Pipe() // stays open and silent, as an agent's stdin can
+	defer w.Close()
+	c.Stdin, c.LoginTimeout = open, 50*time.Millisecond
+	done := make(chan int, 1)
+	go func() { done <- c.Run("--url", s.URL, "login", "--no-browser") }()
+	select {
+	case code := <-done:
+		if code != clikit.ExitAuth || !strings.Contains(c.Err.String(), "timed out waiting for the code") {
+			t.Fatalf("exit %d: %s", code, c.Err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("login is still waiting")
+	}
+}
+
 func TestLoginDeniedInTheBrowserExitsWithAuth(t *testing.T) {
 	s, c := setup(t)
 	c.BrowserApproves(s, true)

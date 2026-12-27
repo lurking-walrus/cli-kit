@@ -192,7 +192,22 @@ func (a *App) codeFlow(base, challenge, state, device string) (string, error) {
 		a.OnAuthorizeURL(u)
 	}
 	fmt.Fprintf(a.Stderr, "Open this link in a browser on any device, sign in and approve:\n\n  %s\n\nThen type the code it shows: ", u)
-	line, err := bufio.NewReader(io.LimitReader(a.Stdin, 4<<10)).ReadString('\n')
+	// The code is only good for as long as the sign-in request, so the wait ends with
+	// it: a pipe that stays open and silent must not hold an agent forever. The read
+	// itself can't be cancelled; it ends with the process.
+	var line string
+	var err error
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		line, err = bufio.NewReader(io.LimitReader(a.Stdin, 4<<10)).ReadString('\n')
+	}()
+	select {
+	case <-read:
+	case <-time.After(a.LoginTimeout):
+		fmt.Fprintln(a.Stderr)
+		return "", &cliError{Message: "timed out waiting for the code; run " + a.cfg.Name + " login again", code: ExitAuth}
+	}
 	if !a.StdinTTY {
 		fmt.Fprintln(a.Stderr)
 	}
