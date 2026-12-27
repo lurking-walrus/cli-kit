@@ -26,6 +26,10 @@ const (
 // stderr as {"error": "...", "status": 422, "issues": [...]}.
 type cliError struct {
 	Message string `json:"error"`
+	// APICode is the server's stable code for the error, and Hint what a
+	// person can do about it; both are empty unless the server sends them.
+	APICode string `json:"code,omitempty"`
+	Hint    string `json:"hint,omitempty"`
 	Status  int    `json:"status,omitempty"`
 	Issues  []any  `json:"issues,omitempty"`
 	// RetryAfter is the seconds a rate-limited caller should wait.
@@ -92,6 +96,7 @@ func toCLIError(err error, secrets []string) *cliError {
 	}
 	out := *ce
 	out.Message = redact(out.Message, secrets)
+	out.Hint = redact(out.Hint, secrets)
 	return &out
 }
 
@@ -104,17 +109,32 @@ func redact(s string, secrets []string) string {
 	return s
 }
 
-// apiErrorFrom builds a *cliError from a non-2xx /api/v1 response.
+// codeTwoFactorRequired is a 403 that means sign-in is unfinished, not that the
+// account lacks permission.
+const codeTwoFactorRequired = "two_factor_required"
+
+// apiErrorFrom builds a *cliError from a non-2xx /api/v1 response. The exit
+// code follows the status, so a server code the kit doesn't know still works.
 func (a *App) apiErrorFrom(status int, body []byte) *cliError {
-	if status == http.StatusUnauthorized {
-		return &cliError{Message: a.notSignedIn().Message, Status: status, code: ExitAuth}
-	}
-	ce := &cliError{Status: status, code: exitCodeForStatus(status)}
 	var parsed struct {
 		Error  string `json:"error"`
+		Code   string `json:"code"`
+		Hint   string `json:"hint"`
 		Issues []any  `json:"issues"`
 	}
-	if json.Unmarshal(body, &parsed) == nil && parsed.Error != "" {
+	valid := json.Unmarshal(body, &parsed) == nil
+	ce := &cliError{Status: status, code: exitCodeForStatus(status)}
+	if valid {
+		ce.APICode, ce.Hint = parsed.Code, parsed.Hint
+	}
+	if status == http.StatusUnauthorized {
+		ce.Message = a.notSignedIn().Message
+		return ce
+	}
+	if ce.APICode == codeTwoFactorRequired {
+		ce.code = ExitAuth
+	}
+	if valid && parsed.Error != "" {
 		ce.Message, ce.Issues = parsed.Error, parsed.Issues
 		return ce
 	}

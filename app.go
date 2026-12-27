@@ -68,9 +68,16 @@ func (a *App) addSecret(vals ...string) {
 	}
 }
 
+// isTerminal reports whether a person is at the other end of f. The null
+// device is a character device too, and is what a script or agent often passes
+// as stdin, so it is ruled out by name.
 func isTerminal(f *os.File) bool {
 	fi, err := f.Stat()
-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+	if err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	null, err := os.Stat(os.DevNull)
+	return err != nil || !os.SameFile(fi, null)
 }
 
 // New builds an App wired to the operating system.
@@ -198,6 +205,9 @@ func (a *App) fail(inv *invocation, err error) int {
 	ce := toCLIError(err, a.secrets)
 	if inv != nil && a.text(inv) {
 		fmt.Fprintf(a.Stderr, "%s: %s\n", a.cfg.Name, ce.Message)
+		if ce.Hint != "" {
+			fmt.Fprintf(a.Stderr, "  hint: %s\n", ce.Hint)
+		}
 		for _, is := range ce.Issues {
 			if m, ok := is.(map[string]any); ok {
 				fmt.Fprintf(a.Stderr, "  %v: %v\n", m["path"], m["message"])

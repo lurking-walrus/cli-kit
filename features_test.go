@@ -85,6 +85,49 @@ func TestExitCodesTellFailuresApart(t *testing.T) {
 	}
 }
 
+func TestServerErrorCodeAndHint(t *testing.T) {
+	s, c := signedIn(t)
+	for path, body := range map[string]string{
+		"twofactor": `{"code":"two_factor_required","error":"two_factor_required","hint":"Set up two-factor in Settings."}`,
+		"forbidden": `{"code":"forbidden","error":"no"}`,
+		"newcode":   `{"code":"something_new","error":"no"}`,
+	} {
+		s.Handle("GET /api/v1/"+path, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(body))
+		})
+	}
+	cfg := testConfig()
+	for _, path := range []string{"twofactor", "forbidden", "newcode"} {
+		cfg.Operations = append(cfg.Operations, clikit.Operation{
+			Command: path, Tool: path, Summary: "s", Description: "d", ReadOnly: true,
+			Call: func(cl *clikit.Client, _ map[string]any) ([]byte, error) { return cl.Do("GET", "/"+path, nil) },
+		})
+	}
+	app := clikittest.NewCLI(t, cfg, nil)
+	app.Dir, app.Getenv = c.Dir, c.Getenv // the sign-in saved above
+
+	if code := app.Run("twofactor"); code != clikit.ExitAuth {
+		t.Fatalf("two-factor: exit %d: %s", code, app.Err)
+	}
+	if got := clikittest.Decode(t, app.Err); got["code"] != "two_factor_required" || got["hint"] != "Set up two-factor in Settings." {
+		t.Fatalf("error %v", got)
+	}
+	app.Run("twofactor", "--text")
+	if !strings.Contains(app.Err.String(), "hint: Set up two-factor in Settings.") {
+		t.Fatalf("text %q", app.Err)
+	}
+	res := mcpExchange(t, app, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"twofactor"}}`)
+	if text := res[0]["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string); !strings.Contains(text, `"hint":"Set up`) {
+		t.Fatalf("mcp %q", text)
+	}
+	for _, path := range []string{"forbidden", "newcode"} {
+		if code := app.Run(path); code != clikit.ExitForbidden {
+			t.Errorf("%s: exit %d", path, code)
+		}
+	}
+}
+
 // A busy or broken token endpoint is not a sign-out.
 func TestRefreshFailureThatIsNotARefusalKeepsItsOwnExitCode(t *testing.T) {
 	for status, want := range map[int]int{429: clikit.ExitRateLimited, 500: clikit.ExitError} {

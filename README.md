@@ -92,7 +92,9 @@ the OAuth client id.
 | `GET /downloads/SHA256SUMS.txt` | checksums of `<Name>-<os>-<arch>.bin` (`.exe` on Windows), used by `update` and `doctor` |
 
 `/api/v1` takes `Authorization: Bearer <access token>` and answers errors as
-`{"error": "...", "issues": [...]}`.
+`{"error": "...", "code": "...", "hint": "...", "issues": [...]}`, all but
+`error` optional. `code` and `hint` are passed on; the exit code follows the
+status, except `two_factor_required`.
 
 ## Writes that need care
 
@@ -113,7 +115,7 @@ already been made. Commands without `DryRun` refuse `--dry-run`.
 | 0 | success |
 | 1 | other error, or a failed `doctor` check |
 | 2 | usage, or a destructive command not confirmed |
-| 3 | not signed in, expired, revoked or not approved (401) |
+| 3 | not signed in, expired, revoked or not approved (401); two-factor still to set up |
 | 4 | not found (404) |
 | 5 | input rejected (400, 422) |
 | 6 | signed in but not allowed (403) |
