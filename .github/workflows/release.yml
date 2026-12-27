@@ -1,0 +1,46 @@
+name: Release
+
+# Releases the newest version in CHANGELOG.md once it is on main: tag, GitHub
+# Release, then a check that proxy.golang.org serves it. Only the workflow's own
+# GITHUB_TOKEN is used. Every step is skipped if already done (scripts/release.sh).
+on:
+  push:
+    branches: [main]
+  # Catches a merge that started no workflow (one made with another workflow's
+  # GITHUB_TOKEN) and retries a failed release.
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Tag, release and check the module proxy
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # create the tag and the GitHub Release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/release.sh

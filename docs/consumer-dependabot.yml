@@ -1,0 +1,12 @@
+# Add this entry under `updates:` in the app's .github/dependabot.yml, so each
+# cli-kit release arrives as a pull request that the app's own tests gate.
+  - package-ecosystem: "gomod"
+    directory: "/cli" # the folder holding the app CLI's go.mod
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+    groups:
+      cli-kit:
+        patterns:
+          - "github.com/lurking-walrus/cli-kit"

@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes to `cli-kit` are recorded here, newest first. The format
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
+follow [Semantic Versioning](https://semver.org/). Each section is published as
+that version's GitHub Release notes.
+
+## [0.1.0]
+
+The first release: the command-line plumbing of `typescript-template`, as a
+module an app pins instead of copying.
+
+### Added
+
+- Browser and no-browser sign-in, refresh, credential storage, JSON and text
+  output, configuration, `update` and MCP over stdio, from the template. The
+  config file, client id and endpoints are unchanged, so people stay signed in.
+- `clikittest`, to prove an app is wired correctly.
+- `doctor`, `completion` (bash, zsh, fish, PowerShell) and `schema <command>`.
+- `Destructive` and `DryRun` operations, with `--yes` and `--dry-run`.
+- Exit codes 6 (forbidden), 7 (conflict) and 8 (rate limited).
+
+### Changed from the template
+
+- A 403 exits 6, not 3.
+- A token refresh that fails because the server is busy or broken is no longer
+  reported as a sign-out.
+- `help me set-name` works without quoting the command.

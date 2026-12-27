@@ -1,0 +1,164 @@
+# cli-kit
+
+The part of an app's command-line tool that is the same in every app. Go,
+standard library only, so it builds into one static binary.
+
+- Sign in through the browser (OAuth 2.0 with PKCE and a loopback redirect), or
+  with a typed code when there is no browser; rotating refresh tokens.
+- Credentials in a file only the user can read, never sent to another server.
+- JSON for scripts and agents, text for people; stable exit codes.
+- `login`, `logout`, `whoami`, `update`, `doctor`, `completion`, `schema`,
+  `mcp`, `version`, `help`.
+- Each operation you declare is both a command and an MCP tool.
+
+It is a library. Each app keeps its own server, users and tokens.
+
+## Install
+
+```bash
+go get github.com/lurking-walrus/cli-kit@v0.1.0
+```
+
+Go 1.23 or later.
+
+## Wire it up
+
+```go
+package main
+
+import (
+	"os"
+
+	clikit "github.com/lurking-walrus/cli-kit"
+)
+
+// Set at build time: -ldflags "-X main.version=... -X main.defaultURL=https://..."
+var version, defaultURL = "dev", ""
+
+func config() clikit.Config {
+	return clikit.Config{
+		Name:       "my-app", // binary, config folder, env prefix, client id
+		Title:      "My App",
+		Version:    version,
+		DefaultURL: defaultURL,
+		Operations: []clikit.Operation{{
+			Command:     "me",
+			Tool:        "me_get",
+			Summary:     "Show your profile",
+			Description: "Get the signed-in user's profile.",
+			ReadOnly:    true,
+			Call: func(c *clikit.Client, _ map[string]any) ([]byte, error) {
+				return c.Do("GET", "/me", nil) // /api/v1/me
+			},
+		}},
+	}
+}
+
+func main() { os.Exit(clikit.New(config()).Main()) }
+```
+
+Then prove it is wired correctly, in the app's own CI:
+
+```go
+package main
+
+import (
+	"testing"
+
+	"github.com/lurking-walrus/cli-kit/clikittest"
+)
+
+func TestCLIWiring(t *testing.T) { clikittest.Check(t, config()) }
+```
+
+`Check` signs in against a fake server and fails if an operation works while
+signed out or revoked, a token is printed or sent to another server, a refresh
+does not happen, or a destructive operation runs without `--yes`. It does not
+test your server: prove there that expired, revoked and other accounts' tokens
+are refused. To test your own operations, use `clikittest.NewServer`,
+`Server.Handle` and `clikittest.NewCLI`.
+
+Do not change `Name` once people have signed in: it names the config folder and
+the OAuth client id.
+
+## Server contract
+
+| Route | Purpose |
+| --- | --- |
+| `GET /cli-auth` | approval page: `response_type=code`, `client_id=<Name>-cli`, `redirect_uri` (loopback or `urn:ietf:wg:oauth:2.0:oob`), `code_challenge` (S256), `state`, `device` |
+| `POST /api/v1/oauth/token` | `authorization_code` and `refresh_token` grants, JSON; refresh tokens rotate |
+| `POST /api/v1/oauth/revoke` | revoke a refresh token |
+| `GET /api/v1/me` | `{"user": {"name", "email", ...}}`, used by `login`, `whoami`, `doctor` |
+| `GET /downloads/SHA256SUMS.txt` | checksums of `<Name>-<os>-<arch>.bin` (`.exe` on Windows), used by `update` and `doctor` |
+
+`/api/v1` takes `Authorization: Bearer <access token>` and answers errors as
+`{"error": "...", "issues": [...]}`.
+
+## Writes that need care
+
+Set `Destructive` on an operation that deletes or overwrites. The command asks
+first, and without a terminal requires `--yes`. The MCP tool is marked
+destructive, and the agent's host decides whether to ask.
+
+Set `DryRun` **only after** the server route honours it. With `--dry-run` (or
+the MCP argument `dry_run`) every non-GET request carries `Dry-Run: true`; the
+server must change nothing and answer with the header `Dry-Run: true`. A
+missing answer header is reported as an error, but the change has by then
+already been made. Commands without `DryRun` refuse `--dry-run`.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | success |
+| 1 | other error, or a failed `doctor` check |
+| 2 | usage, or a destructive command not confirmed |
+| 3 | not signed in, expired, revoked or not approved (401) |
+| 4 | not found (404) |
+| 5 | input rejected (400, 422) |
+| 6 | signed in but not allowed (403) |
+| 7 | conflict (409, 412) |
+| 8 | rate limited (429); `retryAfter` gives the seconds |
+
+## Upgrade
+
+Add [docs/consumer-dependabot.yml](docs/consumer-dependabot.yml) to the app.
+Each release then arrives as a pull request that the app's tests gate. Read the
+release notes, then merge.
+
+Coming from `cli/` in `typescript-template`: replace its plumbing with the code
+above and move your operations into `Config.Operations`. People stay signed in
+while `Name` is unchanged. One change to scripts: a 403 now exits 6, not 3, and
+409 and 429 have their own codes.
+
+## Stop using it
+
+Copy this module's Go files (and `clikittest/` if you use `Check`) into the
+app, change the import path, and remove the `require` line. It has no other
+dependencies.
+
+## Releasing
+
+Add a `## [x.y.z]` section to [CHANGELOG.md](CHANGELOG.md) in the pull request
+that changes shipped code; `Version guard` fails without one. Merging it runs
+the tests, creates the tag and GitHub Release, and checks that
+`proxy.golang.org` serves the version. Nothing else is needed, and no secret is
+stored.
+
+- A failed run is safe to re-run. It also retries daily.
+- A tag is never moved. To fix a bad release, release a higher version.
+- Merge with your own account or a GitHub App: GitHub starts no workflow for a
+  merge made with another workflow's `GITHUB_TOKEN` (the daily run would still
+  release it).
+- The repository must be public, or the module proxy cannot read it.
+
+## Develop
+
+```bash
+gofmt -l . && go vet ./... && go test -race ./...
+bash scripts/release_test.sh
+```
+
+## License
+
+MIT
