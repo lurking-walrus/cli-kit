@@ -49,7 +49,7 @@ type App struct {
 	// OpenBrowser opens a URL; CanOpen says whether this machine has a browser.
 	OpenBrowser func(url string) error
 	CanOpen     func() bool
-	// LoginTimeout bounds the wait for the browser approval.
+	// LoginTimeout bounds the wait for the browser approval, or for the typed code.
 	LoginTimeout time.Duration
 	// OnAuthorizeURL is a test hook that receives the approval URL.
 	OnAuthorizeURL func(url string)

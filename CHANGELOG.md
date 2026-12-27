@@ -5,6 +5,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/). Each section is published as
 that version's GitHub Release notes.
 
+## [0.2.1]
+
+### Fixed
+
+- `login --no-browser` stops waiting for the typed code after `LoginTimeout` (10
+  minutes), as the browser sign-in does, and exits 3. An agent whose stdin stays
+  open without sending anything used to wait forever.
+
 ## [0.2.0]
 
 ### Added
