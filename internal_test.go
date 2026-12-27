@@ -69,6 +69,18 @@ func TestErrorsNeverPrintSecrets(t *testing.T) {
 	}
 }
 
+// Nobody can answer on the null device, so login must not wait for a typed code.
+func TestTheNullDeviceIsNotATerminal(t *testing.T) {
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if isTerminal(f) {
+		t.Fatal(os.DevNull + " reported as a terminal")
+	}
+}
+
 func TestEnvNameFromCLIName(t *testing.T) {
 	if got := EnvName("typescript-template", "URL"); got != "TYPESCRIPT_TEMPLATE_URL" {
 		t.Fatal(got)
