@@ -4,6 +4,7 @@
 #
 #   bash scripts/check-version.sh <base-ref>
 set -euo pipefail
+# shellcheck source=scripts/version.sh
 source "$(dirname "${BASH_SOURCE[0]}")/version.sh"
 
 fail() {

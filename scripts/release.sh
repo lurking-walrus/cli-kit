@@ -7,6 +7,7 @@
 #
 # Needs GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA, and a full clone.
 set -euo pipefail
+# shellcheck source=scripts/version.sh
 source "$(dirname "${BASH_SOURCE[0]}")/version.sh"
 
 fail() {
@@ -52,7 +53,7 @@ work="$(mktemp -d)"
 cd "$work"
 printf 'module release-check\n\ngo 1.23\n' >go.mod
 for attempt in 1 2 3 4 5 6 7 8; do
-	if GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOPRIVATE= GONOPROXY= GONOSUMDB= GOFLAGS= \
+	if GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOPRIVATE='' GONOPROXY='' GONOSUMDB='' GOFLAGS='' \
 		go mod download "$module@$tag"; then
 		echo "$module@$tag resolves through the Go module proxy."
 		exit 0
