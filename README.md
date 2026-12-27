@@ -161,4 +161,4 @@ bash scripts/release_test.sh
 
 ## License
 
-MIT
+Apache-2.0
