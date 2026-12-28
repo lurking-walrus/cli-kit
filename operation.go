@@ -19,6 +19,10 @@ type Operation struct {
 	// Destructive operations delete or overwrite. The command asks first, or
 	// needs --yes when nobody can be asked.
 	Destructive bool
+	// Undo says, in a sentence, how a destructive operation can be undone,
+	// e.g. "It can be restored for 30 days." The confirmation shows it instead
+	// of "cannot be undone". Leave it empty when the operation is final.
+	Undo string
 	// DryRun allows --dry-run. Set it only once the server route honours the
 	// "Dry-Run: true" request header and echoes it on the response.
 	DryRun bool
@@ -92,7 +96,11 @@ func (op Operation) command() *command {
 // to ask, so it fails and names the flag.
 func (a *App) confirm(c *command) error {
 	if a.StdinTTY {
-		fmt.Fprintf(a.Stderr, "`%s %s` cannot be undone. Continue? [y/N] ", a.cfg.Name, c.name)
+		warning := fmt.Sprintf("`%s %s` cannot be undone.", a.cfg.Name, c.name)
+		if c.op != nil && strings.TrimSpace(c.op.Undo) != "" {
+			warning = fmt.Sprintf("`%s %s`: %s", a.cfg.Name, c.name, strings.TrimSpace(c.op.Undo))
+		}
+		fmt.Fprintf(a.Stderr, "%s Continue? [y/N] ", warning)
 		line, _ := bufio.NewReader(io.LimitReader(a.Stdin, 64)).ReadString('\n')
 		if answer := strings.ToLower(strings.TrimSpace(line)); answer == "y" || answer == "yes" {
 			return nil

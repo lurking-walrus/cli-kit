@@ -5,6 +5,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/). Each section is published as
 that version's GitHub Release notes.
 
+## [0.4.0]
+
+### Added
+
+- `Operation.Undo` says how a destructive operation can be undone, such as "It
+  can be restored for 30 days." The confirmation shows that sentence instead of
+  "cannot be undone". Operations without it ask as before.
+
 ## [0.3.0]
 
 ### Added

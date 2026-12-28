@@ -408,3 +408,28 @@ func TestZshCompletionCompletes(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestConfirmationSaysWhetherItCanBeUndone(t *testing.T) {
+	for undo, want := range map[string]string{
+		"":                                "`" + cliName + " items delete` cannot be undone. Continue?",
+		"It can be restored for 30 days.": "`" + cliName + " items delete`: It can be restored for 30 days. Continue?",
+	} {
+		cfg := itemsConfig()
+		for i := range cfg.Operations {
+			if cfg.Operations[i].Command == "items delete" {
+				cfg.Operations[i].Undo = undo
+			}
+		}
+		s := clikittest.NewServer(t, cliName)
+		c := clikittest.NewCLI(t, cfg, nil)
+		c.SignIn(s)
+		c.StdinTTY = true
+		c.Stdin = strings.NewReader("n\n")
+		if code := c.Run("items", "delete", "1"); code != clikit.ExitUsage {
+			t.Fatalf("undo %q: exit %d: %s", undo, code, c.Err)
+		}
+		if !strings.Contains(c.Err.String(), want) {
+			t.Errorf("undo %q: asked %s", undo, c.Err)
+		}
+	}
+}
