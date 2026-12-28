@@ -30,6 +30,12 @@ type Config struct {
 	DefaultURL string
 	// LocalURL defaults to http://localhost:3000.
 	LocalURL string
+	// TokenEnv names an environment variable, such as "MY_APP_TOKEN", whose
+	// token is used instead of the saved sign-in while it is set. Empty: none is
+	// read. TokenHelp is a sentence for people whose token is refused, saying
+	// where to make another.
+	TokenEnv  string
+	TokenHelp string
 	// Operations are the app's API calls; each is a command and an MCP tool.
 	Operations []Operation
 }
@@ -143,25 +149,26 @@ func (a *App) text(inv *invocation) bool {
 
 func (a *App) settings(inv *invocation) (settings, error) {
 	file, err := a.loadFile()
-	if err != nil {
+	if err != nil && a.envToken() == "" { // a token needs no saved sign-in
 		return settings{}, err
 	}
 	s := a.resolveSettings(inv.url, file)
-	if err := checkBaseURL(s.URL); err != nil {
-		return s, err
-	}
-	return s, nil
+	return s, checkBaseURL(s.URL)
 }
 
 func (a *App) client(inv *invocation) (*Client, settings, error) {
 	s, err := a.settings(inv)
+	token := a.envToken()
+	if err == nil && token != "" {
+		err = a.checkTokenURL(s)
+	}
 	if err != nil {
 		return nil, s, err
 	}
 	if s.Creds != nil {
 		a.addSecret(s.Creds.AccessToken, s.Creds.RefreshToken)
 	}
-	c := &Client{a: a, base: s.URL, creds: s.Creds}
+	c := &Client{a: a, base: s.URL, creds: s.Creds, envToken: token}
 	if inv.verbose {
 		c.verbose = a.Stderr
 	}
@@ -170,6 +177,7 @@ func (a *App) client(inv *invocation) (*Client, settings, error) {
 
 // Run runs one command line (without the program name) and returns its exit code.
 func (a *App) Run(args []string) (code int) {
+	a.addSecret(a.envToken())
 	inv, err := a.parse(args)
 	if err != nil {
 		return a.fail(inv, err)

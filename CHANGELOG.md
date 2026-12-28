@@ -5,6 +5,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/). Each section is published as
 that version's GitHub Release notes.
 
+## [0.3.0]
+
+### Added
+
+- `Config.TokenEnv` names an environment variable whose token is used instead of
+  the saved sign-in while it is set, for agents and scripts. Off unless an app
+  names one. The token is not saved, refreshed or printed, and goes only to the
+  built-in server or the one in `<NAME>_URL`. `login` and `logout` change nothing
+  while it is set. A refused token exits 3 and names the variable;
+  `Config.TokenHelp` adds where to make another. `clikittest.Check` tests it.
+- `whoami` says which sign-in is in use, in JSON as `signInSource`: `file` or
+  `env`.
+
+### Fixed
+
+- Tokens are also removed from an error's `code` and `issues`, and from an answer
+  that is cut short.
+
 ## [0.2.1]
 
 ### Fixed

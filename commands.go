@@ -88,7 +88,7 @@ func (a *App) buildCommands() []*command {
 				{Name: "device", Help: "name shown in the app's list of signed-in devices"},
 			}, run: runLogin},
 		{name: "logout", Summary: "Sign this device out and delete its saved credentials", run: runLogout},
-		{name: "whoami", Summary: "Show the server and the account this device is signed in to", run: runWhoami},
+		{name: "whoami", Summary: "Show the server, the account and which sign-in is in use", run: runWhoami},
 		{name: "update", Summary: "Replace this binary with the server's current build (checksum-verified)", run: runUpdate},
 		{name: "mcp", Summary: "Serve the app's operations as MCP tools over stdio, for AI agents", run: runMCP},
 		{name: "version", Summary: "Print the CLI version", run: runVersion},
@@ -173,11 +173,18 @@ Global flags:
   -v, --verbose   log HTTP requests to stderr
   --yes           don't ask before a destructive command
   --dry-run       check what a command would do, on commands that support it
-
+%s
 Get started:  %s login
 
 %s
-`, a.envName("URL"), a.cfg.Name, exitCodesHelp(a.cfg.Name))
+`, a.envName("URL"), a.tokenHelp(), a.cfg.Name, exitCodesHelp(a.cfg.Name))
+}
+
+func (a *App) tokenHelp() string {
+	if a.cfg.TokenEnv == "" {
+		return ""
+	}
+	return "\nWhile " + a.cfg.TokenEnv + " is set, its token is used instead of the saved sign-in.\n"
 }
 
 // helpJSON describes the commands for agents (`<cli> help --json`).
@@ -189,7 +196,7 @@ func (a *App) helpJSON(only *command) map[string]any {
 		}
 		list = append(list, map[string]any{"command": c.name, "summary": c.Summary, "usage": c.usage(a.cfg.Name)})
 	}
-	return map[string]any{
+	out := map[string]any{
 		"cli":      a.cfg.Name,
 		"commands": list,
 		"exitCodes": map[string]string{
@@ -198,6 +205,10 @@ func (a *App) helpJSON(only *command) map[string]any {
 			"7": "conflict", "8": "rate limited",
 		},
 	}
+	if a.cfg.TokenEnv != "" {
+		out["tokenEnv"] = a.cfg.TokenEnv
+	}
+	return out
 }
 
 func runHelp(a *App, inv *invocation) error {

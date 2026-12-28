@@ -97,7 +97,30 @@ func toCLIError(err error, secrets []string) *cliError {
 	out := *ce
 	out.Message = redact(out.Message, secrets)
 	out.Hint = redact(out.Hint, secrets)
+	out.APICode = redact(out.APICode, secrets)
+	out.Issues, _ = redactAll(ce.Issues, secrets).([]any)
 	return &out
+}
+
+// redactAll redacts every text in a decoded JSON value, without changing v.
+func redactAll(v any, secrets []string) any {
+	switch v := v.(type) {
+	case string:
+		return redact(v, secrets)
+	case []any:
+		out := make([]any, len(v))
+		for i := range v {
+			out[i] = redactAll(v[i], secrets)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k := range v {
+			out[redact(k, secrets)] = redactAll(v[k], secrets)
+		}
+		return out
+	}
+	return v
 }
 
 func redact(s string, secrets []string) string {
@@ -139,7 +162,7 @@ func (a *App) apiErrorFrom(status int, body []byte) *cliError {
 		return ce
 	}
 	ce.Message = fmt.Sprintf("%d %s", status, http.StatusText(status))
-	snippet := strings.TrimSpace(string(body))
+	snippet := redact(strings.TrimSpace(string(body)), a.secrets) // before it is cut
 	if len(snippet) > 200 {
 		snippet = snippet[:200] + "..."
 	}

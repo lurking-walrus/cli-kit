@@ -10,8 +10,8 @@ import (
 )
 
 // `<cli> mcp`: Config.Operations as MCP tools, over
-// newline-delimited JSON-RPC on stdio. Credentials come from `<cli> login`;
-// an agent never handles them.
+// newline-delimited JSON-RPC on stdio. Credentials come from `<cli> login`,
+// or from the environment the person starts it with (Config.TokenEnv).
 
 const mcpProtocolVersion = "2025-06-18"
 

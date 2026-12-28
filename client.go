@@ -22,13 +22,16 @@ const maxResponse = 16 << 20
 const refreshSkew = 60 * time.Second
 
 // Client talks to /api/v1 with the saved access token. It refreshes the
-// token before it expires, and once on a 401, saving the rotated pair.
+// token before it expires, and once on a 401, saving the rotated pair. A token
+// from the environment is used as it is instead (token.go).
 type Client struct {
 	a       *App
 	base    string      // server origin, no trailing slash
 	creds   *fileConfig // nil = not signed in
 	verbose io.Writer   // nil = quiet
 	dryRun  bool        // ask the server to check, and change nothing
+	// envToken is the token from Config.TokenEnv; creds are then not used.
+	envToken string
 }
 
 func (c *Client) accessUsable(fc *fileConfig) bool {
@@ -45,7 +48,7 @@ func writes(method string) bool { return method != "GET" && method != "HEAD" }
 // Do sends a request to /api/v1+path; body may be nil. It returns the response
 // body on 2xx and a *cliError otherwise.
 func (c *Client) Do(method, path string, body any) ([]byte, error) {
-	if c.creds == nil || !c.creds.signedIn() {
+	if c.envToken == "" && (c.creds == nil || !c.creds.signedIn()) {
 		return nil, c.a.notSignedIn()
 	}
 	var raw []byte
@@ -55,17 +58,23 @@ func (c *Client) Do(method, path string, body any) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if !c.accessUsable(c.creds) {
-		if err := c.refresh(c.creds.AccessToken); err != nil {
-			return nil, err
+	used := c.envToken
+	if used == "" {
+		if !c.accessUsable(c.creds) {
+			if err := c.refresh(c.creds.AccessToken); err != nil {
+				return nil, err
+			}
 		}
+		used = c.creds.AccessToken
 	}
-	used := c.creds.AccessToken
 	status, header, data, err := c.send(method, path, raw, used)
 	if err != nil {
 		return nil, err
 	}
 	if status == http.StatusUnauthorized {
+		if c.envToken != "" {
+			return nil, c.a.tokenRefused(status, data)
+		}
 		// Revoked, or the clock is off: one refresh, then give up.
 		if err := c.refresh(used); err != nil {
 			return nil, err
@@ -110,7 +119,7 @@ func (c *Client) send(method, path string, body []byte, access string) (int, htt
 	if c.verbose != nil {
 		fmt.Fprintf(c.verbose, "-> %s %s\n", method, full)
 	}
-	resp, err := c.a.HTTP.Do(req)
+	resp, err := c.http().Do(req)
 	if err != nil {
 		return 0, nil, nil, &cliError{Message: redact(fmt.Sprintf("can't reach %s: %v", c.base, err), c.a.secrets), code: ExitError}
 	}
