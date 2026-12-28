@@ -128,6 +128,10 @@ Set `Destructive` on an operation that deletes or overwrites. The command asks
 first, and without a terminal requires `--yes`. The MCP tool is marked
 destructive, and the agent's host decides whether to ask.
 
+The question says the command cannot be undone. If it can, set `Undo` to a
+sentence saying how (`"It can be restored for 30 days."`), shown in its place.
+`--yes` is still needed without a terminal.
+
 Set `DryRun` **only after** the server route honours it. With `--dry-run` (or
 the MCP argument `dry_run`) every non-GET request carries `Dry-Run: true`; the
 server must change nothing and answer with the header `Dry-Run: true`. A
