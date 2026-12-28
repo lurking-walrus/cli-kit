@@ -11,6 +11,7 @@ import (
 
 var (
 	wordPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	envPattern  = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 	toolPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 )
 
@@ -21,7 +22,8 @@ var reserved = map[string]bool{"h": true, "help": true, "json": true, "text": tr
 // Check proves an app wired the kit correctly: its identity and operations are
 // well formed, every operation is a command and an MCP tool that needs a
 // sign-in, and a sign-in works end to end, is refreshed, is never sent to another server and stops
-// working once revoked. An app runs it in its own tests:
+// working once revoked. So does a token from Config.TokenEnv, if the app has one. An app runs it
+// in its own tests:
 //
 //	func TestCLIWiring(t *testing.T) { clikittest.Check(t, config()) }
 //
@@ -97,6 +99,41 @@ func Check(t *testing.T, cfg clikit.Config) {
 	}
 	if c.SavedConfig()["refresh_token"] != "" {
 		t.Error("logout left the sign-in on disk")
+	}
+	if cfg.TokenEnv != "" {
+		checkTokenEnv(t, cfg)
+	}
+}
+
+// checkTokenEnv proves that a token from the environment works, stays there and
+// is not sent elsewhere.
+func checkTokenEnv(t *testing.T, cfg clikit.Config) {
+	t.Helper()
+	urlEnv := clikit.EnvName(cfg.Name, "URL")
+	if !envPattern.MatchString(cfg.TokenEnv) || cfg.TokenEnv == urlEnv || cfg.TokenEnv == clikit.EnvName(cfg.Name, "CONFIG_DIR") {
+		t.Fatalf("TokenEnv %q must be capitals, digits and underscores, and a variable of its own", cfg.TokenEnv)
+	}
+	s, other := NewServer(t, cfg.Name), NewServer(t, cfg.Name)
+	token, _ := s.Issue()
+	c := NewCLI(t, cfg, map[string]string{urlEnv: s.URL, cfg.TokenEnv: token})
+	run := func(want int, args ...string) {
+		t.Helper()
+		if code := c.Run(args...); code != want {
+			t.Errorf("%v with %s: exit %d, want %d: %s", args, cfg.TokenEnv, code, want, c.Err)
+		}
+		if strings.Contains(c.Out.String()+c.Err.String(), token) {
+			t.Errorf("%v printed the token", args)
+		}
+	}
+	run(clikit.ExitOK, "--verbose", "whoami")
+	run(clikit.ExitUsage, "--url", other.URL, "whoami")
+	run(clikit.ExitUsage, "login")
+	run(clikit.ExitUsage, "logout")
+	s.RevokeAll()
+	run(clikit.ExitAuth, "--verbose", "whoami")
+	c.requireRefused(cfg, s, "the token is revoked")
+	if len(c.SavedConfig()) != 0 {
+		t.Error("a config file was written")
 	}
 }
 

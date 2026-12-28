@@ -155,22 +155,28 @@ func (a *App) checkVersion(sums *http.Response, add addCheck) {
 }
 
 func (a *App) checkSignIn(inv *invocation, s settings, add addCheck) {
-	login := "run `" + a.cfg.Name + " login`"
-	if s.Creds == nil {
-		add("sign-in", "fail", "not signed in to "+s.URL, login)
+	fix, detail := "run `"+a.cfg.Name+" login`", "signed in to "+s.URL
+	token := a.envToken()
+	if token != "" {
+		if err := a.checkTokenURL(s); err != nil {
+			add("sign-in", "fail", err.Error(), "")
+			return
+		}
+		fix, detail = "set another token in "+a.cfg.TokenEnv+", or unset it", "using the token in "+a.cfg.TokenEnv+" on "+s.URL
+	} else if s.Creds == nil {
+		add("sign-in", "fail", "not signed in to "+s.URL, fix)
 		return
 	}
-	c := &Client{a: a, base: s.URL, creds: s.Creds}
+	c := &Client{a: a, base: s.URL, creds: s.Creds, envToken: token}
 	if inv.verbose {
 		c.verbose = a.Stderr
 	}
 	if _, err := c.Do("GET", "/me", nil); err != nil {
-		fix := ""
-		if exitCode(err) == ExitAuth {
-			fix = login
+		if exitCode(err) != ExitAuth {
+			fix = ""
 		}
 		add("sign-in", "fail", err.Error(), fix)
 		return
 	}
-	add("sign-in", "ok", "signed in to "+s.URL, "")
+	add("sign-in", "ok", detail, "")
 }

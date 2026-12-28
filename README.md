@@ -6,6 +6,7 @@ standard library only, so it builds into one static binary.
 - Sign in through the browser (OAuth 2.0 with PKCE and a loopback redirect), or
   with a typed code when there is no browser; rotating refresh tokens.
 - Credentials in a file only the user can read, never sent to another server.
+- Optionally a token from an environment variable, for agents and scripts.
 - JSON for scripts and agents, text for people; stable exit codes.
 - `login`, `logout`, `whoami`, `update`, `doctor`, `completion`, `schema`,
   `mcp`, `version`, `help`.
@@ -80,6 +81,31 @@ are refused. To test your own operations, use `clikittest.NewServer`,
 
 Do not change `Name` once people have signed in: it names the config folder and
 the OAuth client id.
+
+## A token from the environment
+
+If your server gives people tokens for agents and scripts, name a variable:
+
+```go
+TokenEnv:  "MY_APP_TOKEN",
+TokenHelp: "Make another at https://app.example.com/tokens.",
+```
+
+While it is set, its token is used instead of the saved sign-in, for commands
+and for `mcp`:
+
+- It is sent as `Authorization: Bearer`, like an access token. It is never saved,
+  refreshed or printed.
+- It goes only to the built-in server, or to the one in `<NAME>_URL`. With `--url`
+  or a saved address that is neither, the command exits 2 and sends nothing. It
+  doesn't follow a redirect to another address.
+- If the server refuses it (401), the command exits 3, names the variable and adds
+  `TokenHelp`. It never falls back to the saved sign-in.
+- `login` and `logout` say that it is set, change nothing and exit 2.
+- `whoami` and `doctor` say which of the two is in use. `GET /me` must answer to
+  such a token.
+
+What the token may do is the server's to decide.
 
 ## Server contract
 

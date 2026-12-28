@@ -222,6 +222,9 @@ func (a *App) codeFlow(base, challenge, state, device string) (string, error) {
 }
 
 func runLogin(a *App, inv *invocation) error {
+	if err := a.refuseWithToken("login"); err != nil {
+		return err
+	}
 	s, err := a.settings(inv)
 	if err != nil {
 		return err
@@ -302,6 +305,9 @@ func runLogin(a *App, inv *invocation) error {
 }
 
 func runLogout(a *App, inv *invocation) error {
+	if err := a.refuseWithToken("logout"); err != nil {
+		return err
+	}
 	s, err := a.settings(inv)
 	if err != nil {
 		return err
@@ -341,13 +347,13 @@ func runLogout(a *App, inv *invocation) error {
 	return nil
 }
 
-// whoami checks the saved sign-in against the server.
+// whoami checks the sign-in in use against the server.
 func runWhoami(a *App, inv *invocation) error {
 	c, s, err := a.client(inv)
 	if err != nil {
 		return err
 	}
-	if s.Creds == nil {
+	if c.envToken == "" && s.Creds == nil {
 		return a.notSignedIn()
 	}
 	out, err := c.Do("GET", "/me", nil)
@@ -358,11 +364,19 @@ func runWhoami(a *App, inv *invocation) error {
 		User map[string]any `json:"user"`
 	}
 	_ = json.Unmarshal(out, &me)
+	if c.envToken != "" {
+		if a.text(inv) {
+			fmt.Fprintf(a.Stdout, "Using the token in %s on %s, as %v <%v>. The saved sign-in is not used.\n", a.cfg.TokenEnv, s.URL, me.User["name"], me.User["email"])
+			return nil
+		}
+		writeJSON(a.Stdout, map[string]any{"url": s.URL, "urlSource": s.URLSource, "signInSource": "env", "tokenEnv": a.cfg.TokenEnv, "user": me.User})
+		return nil
+	}
 	if a.text(inv) {
 		fmt.Fprintf(a.Stdout, "Signed in to %s as %v <%v> on %s.\n", s.URL, me.User["name"], me.User["email"], c.creds.Device)
 		return nil
 	}
-	writeJSON(a.Stdout, map[string]any{"url": s.URL, "urlSource": s.URLSource, "device": c.creds.Device, "user": me.User})
+	writeJSON(a.Stdout, map[string]any{"url": s.URL, "urlSource": s.URLSource, "signInSource": "file", "device": c.creds.Device, "user": me.User})
 	return nil
 }
 
