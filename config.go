@@ -15,7 +15,9 @@ import (
 )
 
 // fileConfig is what is stored on disk: the server and the credentials
-// `<cli> login` got from it. The file is mode 0600 in a 0700 directory.
+// `<cli> login` got from it. The file is mode 0600 in a 0700 directory. Where
+// the tokens are kept in the macOS Keychain they are not in the file
+// (keychain.go).
 type fileConfig struct {
 	URL              string    `json:"url,omitempty"`
 	AccessToken      string    `json:"access_token,omitempty"`
@@ -23,9 +25,15 @@ type fileConfig struct {
 	AccessExpiresAt  time.Time `json:"access_expires_at"`
 	RefreshExpiresAt time.Time `json:"refresh_expires_at"`
 	Device           string    `json:"device,omitempty"`
+	// Keychain names the Keychain service that may hold the tokens.
+	Keychain string `json:"keychain,omitempty"`
+	// inKeychain is set when the tokens in memory came from, or went there.
+	inKeychain bool
 }
 
-func (c fileConfig) signedIn() bool { return c.AccessToken != "" || c.RefreshToken != "" }
+func (c fileConfig) hasTokens() bool { return c.AccessToken != "" || c.RefreshToken != "" }
+
+func (c fileConfig) signedIn() bool { return c.hasTokens() || c.Keychain != "" }
 
 func (c *fileConfig) clearCredentials() {
 	c.AccessToken, c.RefreshToken, c.Device = "", "", ""
@@ -117,6 +125,16 @@ func (a *App) saveFile(c fileConfig) error {
 		return fmt.Errorf("writing config: %w", err)
 	}
 	return nil
+}
+
+// lockSignIn keeps two processes from changing the sign-in at once, so one
+// can't put back tokens another has already replaced.
+func (a *App) lockSignIn() (unlock func()) {
+	p, err := a.configPath()
+	if err != nil || os.MkdirAll(filepath.Dir(p), 0o700) != nil {
+		return func() {}
+	}
+	return lockFile(filepath.Join(filepath.Dir(p), "config.lock"))
 }
 
 func (a *App) removeFile() error {
