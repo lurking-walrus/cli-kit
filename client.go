@@ -228,8 +228,12 @@ func (c *Client) refresh(stale string) error {
 	c.a.refreshMu.Lock()
 	defer c.a.refreshMu.Unlock()
 
+	// Held until the new tokens are saved, so another process waits and then
+	// uses them instead of the ones this refresh replaces.
+	defer c.a.lockSignIn()()
+
 	adopt := func() bool {
-		file, err := c.a.loadFile()
+		file, err := c.a.readSignIn()
 		if err != nil || c.a.normURL(file.URL) != c.base || file.RefreshToken == "" ||
 			file.RefreshToken == c.creds.RefreshToken {
 			return false
@@ -268,7 +272,7 @@ func (c *Client) refresh(stale string) error {
 	}
 	file.URL, file.Device = c.creds.URL, c.creds.Device
 	c.a.applyTokens(&file, tr)
-	if err := c.a.saveFile(file); err != nil {
+	if err := c.a.storeSignIn(&file); err != nil {
 		return toCLIError(err, c.a.secrets)
 	}
 	c.creds = &file

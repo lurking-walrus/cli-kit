@@ -41,19 +41,24 @@ func runDoctor(a *App, inv *invocation) error {
 	default:
 		add("config", "ok", path, "")
 	}
-	if pathErr == nil {
-		a.checkStorage(path, add)
-	}
-
 	s := a.resolveSettings(inv.url, file)
-	if s.Creds != nil {
-		a.addSecret(s.Creds.AccessToken, s.Creds.RefreshToken)
+	// Opened before the storage is reported, since opening may move the tokens.
+	var signInErr error
+	if s.Creds != nil && a.envToken() == "" {
+		var opened fileConfig
+		if opened, signInErr = a.openSignIn(); signInErr == nil {
+			file = opened
+			s = a.resolveSettings(inv.url, file)
+		}
+	}
+	if pathErr == nil {
+		a.checkStorage(path, file, add)
 	}
 	if err := checkBaseURL(s.URL); err != nil {
 		add("server", "fail", err.Error(), "check --url and "+a.envName("URL"))
 	} else {
 		a.checkServer(s.URL, add)
-		a.checkSignIn(inv, s, add)
+		a.checkSignIn(inv, s, signInErr, add)
 	}
 
 	failed := false
@@ -80,7 +85,7 @@ type addCheck func(name, status, detail, fix string)
 
 // checkStorage looks at the saved credentials file without creating anything
 // outside its own folder.
-func (a *App) checkStorage(path string, add addCheck) {
+func (a *App) checkStorage(path string, file fileConfig, add addCheck) {
 	info, err := os.Stat(path)
 	switch {
 	case err == nil && runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0:
@@ -94,12 +99,31 @@ func (a *App) checkStorage(path string, add addCheck) {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		add("credentials", "ok", "the config folder is created at sign-in", "")
+		return
 	case err != nil:
 		add("credentials", "fail", err.Error(), "make "+filepath.Dir(path)+" writable")
 	default:
 		f.Close()
 		_ = os.Remove(f.Name())
-		add("credentials", "ok", "saved in a file only you can read", "")
+		a.reportStorage(file, add)
+	}
+}
+
+// reportStorage says where the tokens are, and why not in the Keychain.
+func (a *App) reportStorage(file fileConfig, add addCheck) {
+	const inFile = "saved in a file only you can read"
+	reason := a.noKeychainReason()
+	switch {
+	case file.Keychain != "" && (file.inKeychain || !file.hasTokens()):
+		add("credentials", "ok", "saved in the macOS Keychain", "")
+	case a.Security == nil && runtime.GOOS != "darwin":
+		add("credentials", "ok", inFile, "")
+	case reason != "":
+		add("credentials", "ok", inFile+", not the Keychain: "+reason, "")
+	case a.keychainErr != nil:
+		add("credentials", "warn", inFile+": the Keychain can't be used: "+a.keychainErr.Error(), "unlock it with `security unlock-keychain`")
+	default:
+		add("credentials", "ok", inFile, "")
 	}
 }
 
@@ -154,7 +178,7 @@ func (a *App) checkVersion(sums *http.Response, add addCheck) {
 	}
 }
 
-func (a *App) checkSignIn(inv *invocation, s settings, add addCheck) {
+func (a *App) checkSignIn(inv *invocation, s settings, signInErr error, add addCheck) {
 	fix, detail := "run `"+a.cfg.Name+" login`", "signed in to "+s.URL
 	token := a.envToken()
 	if token != "" {
@@ -165,6 +189,9 @@ func (a *App) checkSignIn(inv *invocation, s settings, add addCheck) {
 		fix, detail = "set another token in "+a.cfg.TokenEnv+", or unset it", "using the token in "+a.cfg.TokenEnv+" on "+s.URL
 	} else if s.Creds == nil {
 		add("sign-in", "fail", "not signed in to "+s.URL, fix)
+		return
+	} else if signInErr != nil {
+		add("sign-in", "fail", signInErr.Error(), fix)
 		return
 	}
 	c := &Client{a: a, base: s.URL, creds: s.Creds, envToken: token}

@@ -5,6 +5,28 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/). Each section is published as
 that version's GitHub Release notes.
 
+## [0.5.0]
+
+### Changed
+
+- On macOS the access and refresh tokens are kept in the Keychain instead of the
+  config file. A sign-in saved by an earlier version is moved the first time it
+  is used, and nobody has to sign in again. Over SSH, in CI and on other systems
+  the file is used as before. See "Where the sign-in is kept" in the README.
+- `whoami` can now answer `signInSource: "keychain"`; a script that expects
+  `"file"` for a saved sign-in should accept both. Its text output also says
+  where the sign-in is kept.
+- An app needs no code change: `Main` does it. `clikittest` still uses the file,
+  so an app's tests never reach the Keychain.
+- When upgrading, restart anything of the old version that is still running,
+  such as an MCP server: once the tokens have moved it may report that it is not
+  signed in. Going back to an earlier version needs one `login`.
+
+### Added
+
+- `App.Security` runs macOS `security`; nil keeps the tokens in the file.
+- `doctor` says where the sign-in is kept.
+
 ## [0.4.0]
 
 ### Added

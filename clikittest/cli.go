@@ -27,7 +27,9 @@ type CLI struct {
 }
 
 // NewCLI builds cfg for a test. env is the whole environment the CLI sees,
-// apart from the config folder variable, which points at Dir.
+// apart from the config folder variable, which points at Dir. App.Security is
+// nil, so the sign-in is kept in the config file and no test reaches the real
+// Keychain.
 func NewCLI(t testing.TB, cfg clikit.Config, env map[string]string) *CLI {
 	t.Helper()
 	dir := t.TempDir()

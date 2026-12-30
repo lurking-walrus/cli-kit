@@ -5,7 +5,8 @@ standard library only, so it builds into one static binary.
 
 - Sign in through the browser (OAuth 2.0 with PKCE and a loopback redirect), or
   with a typed code when there is no browser; rotating refresh tokens.
-- Credentials in a file only the user can read, never sent to another server.
+- Tokens in the macOS Keychain, or elsewhere in a file only the user can read,
+  and never sent to another server.
 - Optionally a token from an environment variable, for agents and scripts.
 - JSON for scripts and agents, text for people; stable exit codes.
 - `login`, `logout`, `whoami`, `update`, `doctor`, `completion`, `schema`,
@@ -81,6 +82,28 @@ are refused. To test your own operations, use `clikittest.NewServer`,
 
 Do not change `Name` once people have signed in: it names the config folder and
 the OAuth client id.
+
+## Where the sign-in is kept
+
+The server's address and the device name are in
+`<user config dir>/<Name>/config.json`. On macOS the access and refresh tokens
+are in the login Keychain, as a generic password with the service `<Name>-cli`
+and the config file's path as its account. Everywhere else they are in that
+file, mode 0600.
+
+- The file is used on macOS too over SSH, in CI (`CI` is set), and when the
+  Keychain can't be written. A sign-in already in the Keychain is still read
+  from there in those places if it is unlocked; if it is not, the command says
+  so and exits 3.
+- `doctor` says where the tokens are and why; `whoami` does too, in JSON as
+  `signInSource`: `keychain`, `file` or `env`.
+- A sign-in saved by an earlier version is moved the first time it is used.
+- It is `/usr/bin/security` that talks to the Keychain, so the tokens are written
+  to its standard input, never its arguments. It also means that the Keychain
+  encrypts them and keeps them out of the config folder, but does not ask before
+  another program run by the same user reads them through `security`.
+- `Main` sets this up. `New` does not, so a test, or a program that only calls
+  `Run`, uses the file; set `App.Security` to use something else.
 
 ## A token from the environment
 

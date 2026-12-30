@@ -59,11 +59,17 @@ type App struct {
 	LoginTimeout time.Duration
 	// OnAuthorizeURL is a test hook that receives the approval URL.
 	OnAuthorizeURL func(url string)
+	// Security runs macOS `security`, to keep the tokens in the Keychain. Nil:
+	// they are kept in the config file. Main sets it on macOS; New does not, so
+	// tests don't reach the real Keychain.
+	Security SecurityRunner
 
 	cfg       Config
 	commands  []*command
 	refreshMu sync.Mutex
 	secrets   []string // tokens, codes and verifiers to redact from any output
+	// keychainErr is why the Keychain was last not used, for doctor.
+	keychainErr error
 }
 
 func (a *App) addSecret(vals ...string) {
@@ -117,6 +123,9 @@ func New(cfg Config) *App {
 //
 //	os.Exit(clikit.New(cfg).Main())
 func (a *App) Main() int {
+	if a.Security == nil {
+		a.Security = systemSecurity()
+	}
 	a.cleanupOldBinary()
 	return a.Run(os.Args[1:])
 }
@@ -165,8 +174,13 @@ func (a *App) client(inv *invocation) (*Client, settings, error) {
 	if err != nil {
 		return nil, s, err
 	}
-	if s.Creds != nil {
-		a.addSecret(s.Creds.AccessToken, s.Creds.RefreshToken)
+	// With a token from the environment the saved sign-in is left alone.
+	if s.Creds != nil && token == "" {
+		file, err := a.openSignIn()
+		if err != nil {
+			return nil, s, err
+		}
+		s = a.resolveSettings(inv.url, file)
 	}
 	c := &Client{a: a, base: s.URL, creds: s.Creds, envToken: token}
 	if inv.verbose {

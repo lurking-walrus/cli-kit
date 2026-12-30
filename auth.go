@@ -270,6 +270,8 @@ func runLogin(a *App, inv *invocation) error {
 		}
 		return err
 	}
+	unlock := a.lockSignIn()
+	defer unlock()
 	file, err := a.loadFile()
 	if err != nil {
 		file = fileConfig{}
@@ -280,9 +282,10 @@ func runLogin(a *App, inv *invocation) error {
 		file.URL = "" // follow the built-in URL if a later build changes it
 	}
 	a.applyTokens(&file, tr)
-	if err := a.saveFile(file); err != nil {
+	if err := a.storeSignIn(&file); err != nil {
 		return toCLIError(err, a.secrets)
 	}
+	unlock() // the check below may refresh, which takes it again
 
 	c := &Client{a: a, base: s.URL, creds: &file}
 	if inv.verbose {
@@ -315,8 +318,11 @@ func runLogout(a *App, inv *invocation) error {
 	had := s.Creds != nil
 	revoked := false
 	if had {
-		file := *s.Creds
-		a.addSecret(file.AccessToken, file.RefreshToken)
+		defer a.lockSignIn()()
+		file, readErr := a.readSignIn()
+		if readErr != nil {
+			fmt.Fprintln(a.Stderr, "Couldn't read the saved tokens, so the server wasn't told. Sign this device out in Settings → Command line.")
+		}
 		if file.RefreshToken != "" {
 			status, _, err := a.postOAuth(s.URL, "revoke",
 				map[string]string{"client_id": a.clientID(), "token": file.RefreshToken}, inv.verbose)
@@ -325,7 +331,17 @@ func runLogout(a *App, inv *invocation) error {
 				fmt.Fprintln(a.Stderr, "Couldn't reach the server to sign this device out there; removed it here. Sign it out in Settings → Command line.")
 			}
 		}
+		// The Keychain first: if its item stays, so does the file's note of it,
+		// and logout can be run again.
+		if a.Security != nil {
+			if err := a.keychainDelete(); err != nil && file.Keychain != "" {
+				return &cliError{Message: fmt.Sprintf("Couldn't remove the sign-in from the Keychain: %v. Unlock it (`security unlock-keychain`) and run `%s logout` again.", err, a.cfg.Name), code: ExitError}
+			}
+		} else if file.Keychain != "" {
+			fmt.Fprintf(a.Stderr, "This run can't use the Keychain. Remove the %q item there by hand.\n", a.keychainService())
+		}
 		file.clearCredentials()
+		file.Keychain = ""
 		if file.URL == "" {
 			err = a.removeFile()
 		} else {
@@ -372,11 +388,15 @@ func runWhoami(a *App, inv *invocation) error {
 		writeJSON(a.Stdout, map[string]any{"url": s.URL, "urlSource": s.URLSource, "signInSource": "env", "tokenEnv": a.cfg.TokenEnv, "user": me.User})
 		return nil
 	}
+	source, kept := "file", "a file only you can read"
+	if c.creds.inKeychain {
+		source, kept = "keychain", "the macOS Keychain"
+	}
 	if a.text(inv) {
-		fmt.Fprintf(a.Stdout, "Signed in to %s as %v <%v> on %s.\n", s.URL, me.User["name"], me.User["email"], c.creds.Device)
+		fmt.Fprintf(a.Stdout, "Signed in to %s as %v <%v> on %s. The sign-in is kept in %s.\n", s.URL, me.User["name"], me.User["email"], c.creds.Device, kept)
 		return nil
 	}
-	writeJSON(a.Stdout, map[string]any{"url": s.URL, "urlSource": s.URLSource, "signInSource": "file", "device": c.creds.Device, "user": me.User})
+	writeJSON(a.Stdout, map[string]any{"url": s.URL, "urlSource": s.URLSource, "signInSource": source, "device": c.creds.Device, "user": me.User})
 	return nil
 }
 
