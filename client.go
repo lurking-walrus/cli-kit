@@ -84,7 +84,7 @@ func (c *Client) Do(method, path string, body any) ([]byte, error) {
 		}
 	}
 	if status < 200 || status > 299 {
-		ce := c.a.apiErrorFrom(status, data)
+		ce := c.scopeRefusal(c.a.apiErrorFrom(status, data), header)
 		if status == http.StatusTooManyRequests {
 			ce.RetryAfter, _ = strconv.Atoi(header.Get("Retry-After"))
 		}
@@ -142,6 +142,8 @@ type tokenResponse struct {
 	ExpiresIn        int64  `json:"expires_in"`
 	RefreshToken     string `json:"refresh_token"`
 	RefreshExpiresIn int64  `json:"refresh_expires_in"`
+	// Scope is what the server granted; a server may leave it out.
+	Scope string `json:"scope"`
 }
 
 // oauthError is an RFC 6749 error from the token endpoint.
@@ -212,6 +214,10 @@ func (a *App) applyTokens(fc *fileConfig, tr *tokenResponse) {
 	now := a.Now()
 	fc.AccessToken, fc.RefreshToken = tr.AccessToken, tr.RefreshToken
 	fc.AccessExpiresAt, fc.RefreshExpiresAt = time.Time{}, time.Time{}
+	// A refresh that says nothing about it leaves it as it was (RFC 6749, 6).
+	if s := grantedScope(tr.Scope); s != "" && a.hasScopes() {
+		fc.Scope = s
+	}
 	if tr.ExpiresIn > 0 {
 		fc.AccessExpiresAt = now.Add(time.Duration(tr.ExpiresIn) * time.Second).UTC()
 	}

@@ -25,6 +25,8 @@ type fileConfig struct {
 	AccessExpiresAt  time.Time `json:"access_expires_at"`
 	RefreshExpiresAt time.Time `json:"refresh_expires_at"`
 	Device           string    `json:"device,omitempty"`
+	// Scope is the permission level the server said it granted.
+	Scope string `json:"scope,omitempty"`
 	// Keychain names the keyring service that may hold the tokens.
 	Keychain string `json:"keychain,omitempty"`
 	// inKeychain is set when the tokens in memory came from, or went there.
@@ -36,7 +38,7 @@ func (c fileConfig) hasTokens() bool { return c.AccessToken != "" || c.RefreshTo
 func (c fileConfig) signedIn() bool { return c.hasTokens() || c.Keychain != "" }
 
 func (c *fileConfig) clearCredentials() {
-	c.AccessToken, c.RefreshToken, c.Device = "", "", ""
+	c.AccessToken, c.RefreshToken, c.Device, c.Scope = "", "", "", ""
 	c.AccessExpiresAt, c.RefreshExpiresAt = time.Time{}, time.Time{}
 }
 

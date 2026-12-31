@@ -16,10 +16,14 @@ import (
 const mcpProtocolVersion = "2025-06-18"
 
 func (a *App) mcpInstructions() string {
-	return "Tools for the signed-in user's " + a.cfg.Title + " account.\n" +
+	text := "Tools for the signed-in user's " + a.cfg.Title + " account.\n" +
 		"- Ids are opaque strings: take them from tool results; never invent them.\n" +
 		"- On an error the result has isError and {error, status, issues}; fix the arguments named in issues and retry.\n" +
 		"- If a result says \"Not signed in\", ask the user to run `" + a.cfg.Name + " login` in their own terminal (it signs in through the browser). Never ask for a password or token."
+	if a.hasScopes() {
+		text += "\n- If a result says the sign-in lacks a permission (insufficient_scope), tell the user the command it names. Only they can approve it."
+	}
+	return text
 }
 
 type rpcRequest struct {

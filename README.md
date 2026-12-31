@@ -9,6 +9,7 @@ standard library only, so it builds into one static binary.
   Service, and otherwise in a file only the user can read,
   and never sent to another server.
 - Optionally a token from an environment variable, for agents and scripts.
+- Optionally, permission levels (OAuth scopes): `login` can ask for more.
 - JSON for scripts and agents, text for people; stable exit codes.
 - `login`, `logout`, `whoami`, `update`, `doctor`, `completion`, `schema`,
   `mcp`, `version`, `help`.
@@ -19,7 +20,7 @@ It is a library. Each app keeps its own server, users and tokens.
 ## Install
 
 ```bash
-go get github.com/lurking-walrus/cli-kit@v0.1.0
+go get github.com/lurking-walrus/cli-kit@v0.8.0
 ```
 
 Go 1.23 or later.
@@ -83,6 +84,40 @@ are refused. To test your own operations, use `clikittest.NewServer`,
 
 Do not change `Name` once people have signed in: it names the config folder and
 the OAuth client id.
+
+## Permission levels
+
+If your server gives a sign-in one of several levels, declare them:
+
+```go
+Scopes: []clikit.Scope{
+	{Name: "view", Allows: "view, but change nothing"},
+	{Name: "control", Allows: "view and change"},
+},
+DefaultScope: "view", // empty: the first
+```
+
+- `login` asks for the default and `login --scope control` for more, in the
+  browser or with a typed code. It says what it is asking for. The person
+  approves it, or not, on your server's page.
+- `login` and `whoami` show what the server said it granted (`scope` in JSON),
+  never what was asked for. `login` says when it got less, and then also gives
+  `requestedScope`. If the server says nothing, neither claims anything.
+- More permission is always a new approval: a refresh never asks for a scope.
+  A `login` that is declined or fails leaves the earlier sign-in as it was. One
+  that succeeds replaces it on this machine; the server still lists the earlier
+  one until it is signed out or expires.
+- A 403 `insufficient_scope` exits 9, says that you are signed in and gives the
+  `login --scope` command. It never starts a sign-in itself.
+- A sign-in saved before shows no scope until the server next names one, at the
+  latest when the access token is refreshed. A token from the environment
+  shows none.
+
+Without `Scopes`, nothing about them is sent, saved or printed, there is no
+`--scope` flag and a 403 exits 6.
+
+In your tests, `Server.HandleScoped` adds a route that needs a level and
+`Server.GrantOnly` makes the fake server grant less than it is asked for.
 
 ## Where the sign-in is kept
 
@@ -190,7 +225,7 @@ the last automatic update failed if it did.
 
 | Route | Purpose |
 | --- | --- |
-| `GET /cli-auth` | approval page: `response_type=code`, `client_id=<Name>-cli`, `redirect_uri` (loopback or `urn:ietf:wg:oauth:2.0:oob`), `code_challenge` (S256), `state`, `device` |
+| `GET /cli-auth` | approval page: `response_type=code`, `client_id=<Name>-cli`, `redirect_uri` (loopback or `urn:ietf:wg:oauth:2.0:oob`), `code_challenge` (S256), `state`, `device`, and `scope` if the app declares any |
 | `POST /api/v1/oauth/token` | `authorization_code` and `refresh_token` grants, JSON; refresh tokens rotate |
 | `POST /api/v1/oauth/revoke` | revoke a refresh token |
 | `GET /api/v1/me` | `{"user": {"name", "email", ...}}`, used by `login`, `whoami`, `doctor` |
@@ -199,7 +234,14 @@ the last automatic update failed if it did.
 `/api/v1` takes `Authorization: Bearer <access token>` and answers errors as
 `{"error": "...", "code": "...", "hint": "...", "issues": [...]}`, all but
 `error` optional. `code` and `hint` are passed on; the exit code follows the
-status, except `two_factor_required`.
+status, except `two_factor_required` and, with scopes, `insufficient_scope`.
+
+With scopes, the token endpoint answers with `scope`, the level granted
+(RFC 6749), and a route that needs a higher one answers 403 with `code`
+`insufficient_scope` or `WWW-Authenticate: Bearer error="insufficient_scope",
+scope="control"` (RFC 6750). Name the scope in that header, so the person is
+told which one to ask for. A server that predates scopes must accept the
+`scope` parameter or ignore it.
 
 ## Writes that need care
 
@@ -230,6 +272,7 @@ already been made. Commands without `DryRun` refuse `--dry-run`.
 | 6 | signed in but not allowed (403) |
 | 7 | conflict (409, 412) |
 | 8 | rate limited (429); `retryAfter` gives the seconds |
+| 9 | signed in without the permission level (403 `insufficient_scope`), in apps with scopes |
 
 ## Upgrade
 
