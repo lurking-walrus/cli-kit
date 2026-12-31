@@ -285,6 +285,7 @@ func runLogin(a *App, inv *invocation) error {
 	if err := a.storeSignIn(&file); err != nil {
 		return toCLIError(err, a.secrets)
 	}
+	a.tellWhereSignInIs(&file)
 	unlock() // the check below may refresh, which takes it again
 
 	c := &Client{a: a, base: s.URL, creds: &file}
@@ -331,11 +332,11 @@ func runLogout(a *App, inv *invocation) error {
 				fmt.Fprintln(a.Stderr, "Couldn't reach the server to sign this device out there; removed it here. Sign it out in Settings → Command line.")
 			}
 		}
-		// The Keychain first: if its item stays, so does the file's note of it,
+		// The keyring first: if its item stays, so does the file's note of it,
 		// and logout can be run again.
-		if a.Security != nil {
+		if a.keyring() != nil {
 			if err := a.keychainDelete(); err != nil && file.Keychain != "" {
-				return &cliError{Message: fmt.Sprintf("Couldn't remove the sign-in from the Keychain: %v. Unlock it (`security unlock-keychain`) and run `%s logout` again.", err, a.cfg.Name), code: ExitError}
+				return &cliError{Message: fmt.Sprintf("Couldn't remove the sign-in from %s: %v. %s and run `%s logout` again.", a.keyringLabel(), err, a.keyringRemedy(), a.cfg.Name), code: ExitError}
 			}
 		} else if file.Keychain != "" {
 			fmt.Fprintf(a.Stderr, "This run can't use the Keychain. Remove the %q item there by hand.\n", a.keychainService())
@@ -390,7 +391,7 @@ func runWhoami(a *App, inv *invocation) error {
 	}
 	source, kept := "file", "a file only you can read"
 	if c.creds.inKeychain {
-		source, kept = "keychain", "the macOS Keychain"
+		source, kept = "keychain", a.keyringLabel()
 	}
 	if a.text(inv) {
 		fmt.Fprintf(a.Stdout, "Signed in to %s as %v <%v> on %s. The sign-in is kept in %s.\n", s.URL, me.User["name"], me.User["email"], c.creds.Device, kept)

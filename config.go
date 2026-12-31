@@ -16,7 +16,7 @@ import (
 
 // fileConfig is what is stored on disk: the server and the credentials
 // `<cli> login` got from it. The file is mode 0600 in a 0700 directory. Where
-// the tokens are kept in the macOS Keychain they are not in the file
+// the tokens are kept in the system's keyring they are not in the file
 // (keychain.go).
 type fileConfig struct {
 	URL              string    `json:"url,omitempty"`
@@ -25,7 +25,7 @@ type fileConfig struct {
 	AccessExpiresAt  time.Time `json:"access_expires_at"`
 	RefreshExpiresAt time.Time `json:"refresh_expires_at"`
 	Device           string    `json:"device,omitempty"`
-	// Keychain names the Keychain service that may hold the tokens.
+	// Keychain names the keyring service that may hold the tokens.
 	Keychain string `json:"keychain,omitempty"`
 	// inKeychain is set when the tokens in memory came from, or went there.
 	inKeychain bool

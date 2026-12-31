@@ -290,7 +290,7 @@ func TestOverSSHAndInCITheFileIsUsed(t *testing.T) {
 			if got := clikittest.Decode(t, c.Out); got["signInSource"] != "file" {
 				t.Fatalf("whoami %v", got)
 			}
-			if r, _ := doctor(t, c); r.status["credentials"] != "ok" || !strings.Contains(c.Out.String(), "not the Keychain") {
+			if r, _ := doctor(t, c); r.status["credentials"] != "ok" || !strings.Contains(c.Out.String(), "not in the macOS Keychain") {
 				t.Fatalf("doctor %s", c.Out)
 			}
 		})

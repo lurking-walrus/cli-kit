@@ -5,6 +5,27 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/). Each section is published as
 that version's GitHub Release notes.
 
+## [0.7.0]
+
+### Added
+
+- On Windows the access and refresh tokens are kept in Credential Manager, and
+  on Linux in the Secret Service (GNOME Keyring, KWallet), as macOS keeps them
+  in the Keychain. A sign-in saved by an earlier version moves there the first
+  time it is used. Without a keyring the file is used as before. See "Where the
+  sign-in is kept" in the README.
+- `login` says when the tokens went to the file instead of the keyring, and why.
+
+### Changed
+
+- An app needs no code change. `whoami` can now answer `signInSource:
+  "keychain"` on Windows and Linux.
+- A job that runs where the keyring can't be opened, such as a scheduled task
+  with nobody signed in, can't use a sign-in that has moved there. Sign in from
+  that job's own session or config folder, or give it a token.
+- A still-running earlier version may report "not signed in" after the move
+  until restarted, and going back to one needs one `login`.
+
 ## [0.6.0]
 
 ### Added
