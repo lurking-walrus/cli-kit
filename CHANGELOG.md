@@ -5,6 +5,32 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/). Each section is published as
 that version's GitHub Release notes.
 
+## [0.6.0]
+
+### Added
+
+- A tool now keeps itself up to date. When a command runs, and at most once an
+  hour, a separate process compares the binary with the server's current build
+  and replaces it, checksum-verified, for the next run. The command itself does
+  not wait. See "Updates" in the README for when it does not happen.
+- `update --auto off` turns this off on one machine and `on` back on;
+  `<NAME>_NO_AUTO_UPDATE` turns it off for one environment; and
+  `Config.ManualUpdates` turns it off for an app.
+- `App.AutoUpdate` for an app that can run without `Main`.
+- A new build is run once (`version`) before it is installed, by `update` too.
+- `doctor` says whether updates are automatic, and why the last one failed.
+
+### Changed
+
+- An app needs no code change. `clikittest` starts no processes and installs
+  nothing.
+- `update` no longer follows a redirect from https to http.
+
+### Fixed
+
+- On Windows, `update` works while an older build is still running, such as an
+  MCP server.
+
 ## [0.5.0]
 
 ### Changed

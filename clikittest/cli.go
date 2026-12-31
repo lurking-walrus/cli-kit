@@ -49,6 +49,7 @@ func NewCLI(t testing.TB, cfg clikit.Config, env map[string]string) *CLI {
 	a.OpenBrowser = func(string) error { return errors.New("no browser in tests") }
 	a.CanOpen = func() bool { return true }
 	a.LoginTimeout = 5 * time.Second
+	a.StartUpdate, a.TryBuild = func(string) error { return nil }, nil
 	return &CLI{App: a, Out: out, Err: errb, Dir: dir, t: t}
 }
 

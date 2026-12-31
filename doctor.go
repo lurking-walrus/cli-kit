@@ -54,6 +54,7 @@ func runDoctor(a *App, inv *invocation) error {
 	if pathErr == nil {
 		a.checkStorage(path, file, add)
 	}
+	a.checkAutoUpdate(add)
 	if err := checkBaseURL(s.URL); err != nil {
 		add("server", "fail", err.Error(), "check --url and "+a.envName("URL"))
 	} else {

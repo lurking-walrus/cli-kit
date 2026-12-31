@@ -130,6 +130,37 @@ and for `mcp`:
 
 What the token may do is the server's to decide.
 
+## Updates
+
+A released tool keeps itself current while it is used. When a command runs, and
+at most once an hour, `Main` starts a separate process that reads
+`SHA256SUMS.txt` from the server, and if this binary is not the server's build,
+downloads that build, checks its checksum, runs it once and puts it in place.
+The command does not wait for it; the next one runs the new build, and says so
+once in a terminal.
+
+It follows the server's current build even when that is an older one, so taking
+a bad build back is a deploy.
+
+It does not happen:
+
+- for a development build (`Version` is `dev`, or `DefaultURL` is not https);
+- after `<name> update --auto off`, until `--auto on`;
+- while `<NAME>_NO_AUTO_UPDATE` or `CI` is set;
+- for a copy that Homebrew or Scoop installed, which they update;
+- in an app that sets `ManualUpdates`.
+
+`<name> update` still updates at once. `<name> doctor` says which applies, and why
+the last automatic update failed if it did.
+
+- It uses only the built-in `DefaultURL`: never `--url`, `<NAME>_URL` or a saved
+  server. `update` typed by a person uses the server they chose.
+- The checksum comes from the same server as the build. It catches a damaged
+  download, not a server someone has taken over: whoever can deploy the app can
+  run code on its users' machines.
+- An app that can start without `Main`, such as one with a screen of its own,
+  or its own commands, calls `App.AutoUpdate()` first in its `main` function.
+
 ## Server contract
 
 | Route | Purpose |
