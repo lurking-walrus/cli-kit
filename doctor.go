@@ -110,19 +110,21 @@ func (a *App) checkStorage(path string, file fileConfig, add addCheck) {
 	}
 }
 
-// reportStorage says where the tokens are, and why not in the Keychain.
+// reportStorage says where the tokens are, and why not in the keyring.
 func (a *App) reportStorage(file fileConfig, add addCheck) {
 	const inFile = "saved in a file only you can read"
 	reason := a.noKeychainReason()
 	switch {
 	case file.Keychain != "" && (file.inKeychain || !file.hasTokens()):
-		add("credentials", "ok", "saved in the macOS Keychain", "")
-	case a.Security == nil && runtime.GOOS != "darwin":
+		add("credentials", "ok", "saved in "+a.keyringLabel(), "")
+	case a.keyring() == nil && runtime.GOOS != "darwin":
 		add("credentials", "ok", inFile, "")
 	case reason != "":
-		add("credentials", "ok", inFile+", not the Keychain: "+reason, "")
+		add("credentials", "ok", inFile+", not in "+a.keyringLabel()+": "+reason, "")
+	case errors.Is(a.keychainErr, errNoKeyring):
+		add("credentials", "ok", inFile+": "+a.keychainErr.Error(), "")
 	case a.keychainErr != nil:
-		add("credentials", "warn", inFile+": the Keychain can't be used: "+a.keychainErr.Error(), "unlock it with `security unlock-keychain`")
+		add("credentials", "warn", inFile+": "+a.keyringLabel()+" can't be used: "+a.keychainErr.Error(), a.keyringRemedy())
 	default:
 		add("credentials", "ok", inFile, "")
 	}

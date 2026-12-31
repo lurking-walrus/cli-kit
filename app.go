@@ -62,9 +62,9 @@ type App struct {
 	LoginTimeout time.Duration
 	// OnAuthorizeURL is a test hook that receives the approval URL.
 	OnAuthorizeURL func(url string)
-	// Security runs macOS `security`, to keep the tokens in the Keychain. Nil:
-	// they are kept in the config file. Main sets it on macOS; New does not, so
-	// tests don't reach the real Keychain.
+	// Security runs macOS `security`, to keep the tokens in the Keychain. Main
+	// sets it on macOS, and the Windows or Linux keyring elsewhere; New sets
+	// neither, so tests use the config file and don't reach a real keyring.
 	Security SecurityRunner
 
 	// StartUpdate starts the automatic update as a separate process. TryBuild
@@ -77,6 +77,8 @@ type App struct {
 	commands  []*command
 	refreshMu sync.Mutex
 	secrets   []string // tokens, codes and verifiers to redact from any output
+	// system is the Windows or Linux keyring. Main sets it; New does not.
+	system keyring
 	// keychainErr is why the Keychain was last not used, for doctor.
 	keychainErr error
 }
@@ -135,6 +137,9 @@ func New(cfg Config) *App {
 func (a *App) Main() int {
 	if a.Security == nil {
 		a.Security = systemSecurity()
+	}
+	if a.system == nil {
+		a.system = systemKeyring(a.Getenv)
 	}
 	a.AutoUpdate()
 	return a.Run(os.Args[1:])

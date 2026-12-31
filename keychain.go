@@ -21,6 +21,8 @@ import (
 // arguments, where other programs can see it: adding an item writes the whole
 // command to `security -i` on its standard input.
 //
+// Windows and Linux work the same way with their own keyrings (keyring.go).
+//
 // Tokens in the file take precedence over the Keychain item. That is how a
 // sign-in saved by an earlier version is found (and then moved), and how one
 // refreshed where the Keychain can't be written is not lost.
@@ -85,7 +87,10 @@ type keychainItem struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
-var errNotInKeychain = errors.New("there is no sign-in in the Keychain")
+var (
+	errNotInKeychain = errors.New("there is no sign-in in the keyring")
+	errBadItem       = errors.New("its item can't be read")
+)
 
 // keychainService names the item's service; the account is the config file's
 // path, so each config folder has its own.
@@ -111,29 +116,28 @@ func securityFailed(exit int) error {
 	return fmt.Errorf("`security` exited %d", exit)
 }
 
-func (a *App) keychainRead() (keychainItem, error) {
-	var item keychainItem
-	if a.Security == nil {
-		return item, errors.New("this system has no Keychain")
-	}
-	account, err := a.keychainAccount()
-	if err != nil {
-		return item, err
-	}
-	out, exit, err := a.Security("", "find-generic-password", "-a", account, "-s", a.keychainService(), "-w")
+// securityKeyring is the Keychain through `security`. Items are base64, which
+// needs no quoting and comes back from `-w` as it was written.
+type securityKeyring struct{ run SecurityRunner }
+
+func (securityKeyring) label() string  { return "the macOS Keychain" }
+func (securityKeyring) remedy() string { return "Unlock it (`security unlock-keychain`)" }
+
+func (k securityKeyring) get(service, account string) ([]byte, error) {
+	out, exit, err := k.run("", "find-generic-password", "-a", account, "-s", service, "-w")
 	switch {
 	case err != nil:
-		return item, err
+		return nil, err
 	case exit == securityNotFound:
-		return item, errNotInKeychain
+		return nil, errNotInKeychain
 	case exit != 0:
-		return item, securityFailed(exit)
+		return nil, securityFailed(exit)
 	}
 	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(out))
-	if err != nil || json.Unmarshal(b, &item) != nil {
-		return keychainItem{}, errors.New("its item can't be read")
+	if err != nil {
+		return nil, errBadItem
 	}
-	return item, nil
+	return b, nil
 }
 
 // quoteSecurity quotes an argument for a line of `security -i`.
@@ -141,32 +145,69 @@ func quoteSecurity(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
 
-// keychainWrite saves the item and reads it back, so tokens leave the file
-// only once the Keychain is known to hold them.
-func (a *App) keychainWrite(item keychainItem) error {
-	account, err := a.keychainAccount()
-	if err != nil {
-		return err
-	}
+func (k securityKeyring) set(service, account string, secret []byte) error {
 	if strings.ContainsAny(account, "\r\n\x00") {
 		return errors.New("the config folder's name has a line break")
 	}
-	b, err := json.Marshal(item)
-	if err != nil {
-		return err
-	}
-	// Base64 needs no quoting and comes back from `-w` as it was written.
-	line := "add-generic-password -U -a " + quoteSecurity(account) + " -s " + quoteSecurity(a.keychainService()) +
-		" -w " + base64.StdEncoding.EncodeToString(b) + "\n"
+	line := "add-generic-password -U -a " + quoteSecurity(account) + " -s " + quoteSecurity(service) +
+		" -w " + base64.StdEncoding.EncodeToString(secret) + "\n"
 	if len(line) > securityMaxLine {
 		return errors.New("the tokens are too long for `security` to take on standard input")
 	}
-	_, exit, err := a.Security(line, "-i")
+	_, exit, err := k.run(line, "-i")
 	if err != nil {
 		return err
 	}
 	if exit != 0 {
 		return securityFailed(exit)
+	}
+	return nil
+}
+
+func (k securityKeyring) delete(service, account string) error {
+	_, exit, err := k.run("", "delete-generic-password", "-a", account, "-s", service)
+	switch {
+	case err != nil:
+		return err
+	case exit != 0 && exit != securityNotFound:
+		return securityFailed(exit)
+	}
+	return nil
+}
+
+func (a *App) keychainRead() (keychainItem, error) {
+	var item keychainItem
+	k := a.keyring()
+	if k == nil {
+		return item, errors.New("this system has no Keychain")
+	}
+	account, err := a.keychainAccount()
+	if err != nil {
+		return item, err
+	}
+	b, err := k.get(a.keychainService(), account)
+	if err != nil {
+		return item, err
+	}
+	if json.Unmarshal(b, &item) != nil {
+		return keychainItem{}, errBadItem
+	}
+	return item, nil
+}
+
+// keychainWrite saves the item and reads it back, so tokens leave the file
+// only once the keyring is known to hold them.
+func (a *App) keychainWrite(item keychainItem) error {
+	account, err := a.keychainAccount()
+	if err != nil {
+		return err
+	}
+	b, err := json.Marshal(item)
+	if err != nil {
+		return err
+	}
+	if err := a.keyring().set(a.keychainService(), account, b); err != nil {
+		return err
 	}
 	got, err := a.keychainRead()
 	if err != nil {
@@ -183,21 +224,14 @@ func (a *App) keychainDelete() error {
 	if err != nil {
 		return err
 	}
-	_, exit, err := a.Security("", "delete-generic-password", "-a", account, "-s", a.keychainService())
-	switch {
-	case err != nil:
-		return err
-	case exit != 0 && exit != securityNotFound:
-		return securityFailed(exit)
-	}
-	return nil
+	return a.keyring().delete(a.keychainService(), account)
 }
 
 // noKeychainReason says why a sign-in would not be moved to or newly saved in
 // the Keychain, or "" if it would.
 func (a *App) noKeychainReason() string {
 	switch {
-	case a.Security == nil:
+	case a.keyring() == nil:
 		return "this system has no Keychain"
 	case a.Getenv("SSH_CONNECTION") != "" || a.Getenv("SSH_TTY") != "":
 		return "this is an SSH session"
@@ -217,10 +251,10 @@ func (a *App) readSignIn() (fileConfig, error) {
 	}
 	item, err := a.keychainRead()
 	if errors.Is(err, errNotInKeychain) || (err == nil && item.URL != file.URL) {
-		return file, &cliError{Message: "Not signed in: the Keychain has no sign-in for this server. Run: " + a.cfg.Name + " login", code: ExitAuth}
+		return file, &cliError{Message: "Not signed in: " + a.keyringLabel() + " has no sign-in for this server. Run: " + a.cfg.Name + " login", code: ExitAuth}
 	}
 	if err != nil {
-		return file, &cliError{Message: fmt.Sprintf("The sign-in is in the Keychain, which can't be used: %v. Unlock it (`security unlock-keychain`) and try again, or run `%s login` to sign in again.", err, a.cfg.Name), code: ExitAuth}
+		return file, &cliError{Message: fmt.Sprintf("The sign-in is in %s, which can't be used: %v. %s and try again, or run `%s login` to sign in again.", a.keyringLabel(), err, a.keyringRemedy(), a.cfg.Name), code: ExitAuth}
 	}
 	file.AccessToken, file.RefreshToken, file.inKeychain = item.AccessToken, item.RefreshToken, true
 	a.addSecret(file.AccessToken, file.RefreshToken)
@@ -234,7 +268,7 @@ func (a *App) storeSignIn(c *fileConfig) error {
 	c.inKeychain = false
 	had := c.Keychain != ""
 	// A sign-in that is already there stays there if the Keychain still works.
-	if a.Security != nil && (had || a.noKeychainReason() == "") {
+	if a.keyring() != nil && (had || a.noKeychainReason() == "") {
 		err := a.keychainWrite(keychainItem{URL: c.URL, AccessToken: c.AccessToken, RefreshToken: c.RefreshToken})
 		if err == nil {
 			file := *c
@@ -248,7 +282,7 @@ func (a *App) storeSignIn(c *fileConfig) error {
 		a.keychainErr = err
 	}
 	// The file. An item that can't be removed is remembered, so logout tries again.
-	if had && a.Security != nil && a.keychainDelete() == nil {
+	if had && a.keyring() != nil && a.keychainDelete() == nil {
 		c.Keychain = ""
 	}
 	return a.saveFile(*c)
