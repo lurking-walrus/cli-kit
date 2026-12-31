@@ -67,10 +67,9 @@ type App struct {
 	// tests don't reach the real Keychain.
 	Security SecurityRunner
 
-	// StartUpdate starts the automatic update as a separate process; AutoUpdate
-	// sets it. TryBuild runs a downloaded build before it is installed; Main sets
-	// it, and while it is nil the build is not run. Run uses neither, so tests
-	// start no processes.
+	// StartUpdate starts the automatic update as a separate process. TryBuild
+	// runs a downloaded build before it is installed; nil skips that, as
+	// clikittest does.
 	StartUpdate func(exe string) error
 	TryBuild    func(path string) error
 
@@ -125,6 +124,7 @@ func New(cfg Config) *App {
 	}
 	a.OpenBrowser = a.openBrowserDefault
 	a.CanOpen = a.canOpenBrowser
+	a.StartUpdate, a.TryBuild = startUpdate, a.tryBuild
 	a.commands = a.buildCommands()
 	return a
 }
@@ -136,19 +136,7 @@ func (a *App) Main() int {
 	if a.Security == nil {
 		a.Security = systemSecurity()
 	}
-	if a.TryBuild == nil {
-		a.TryBuild = a.tryBuild
-	}
-	if len(os.Args) == 2 && os.Args[1] == backgroundArg {
-		// Never left behind, whatever the network does.
-		time.AfterFunc(autoUpdateLimit, func() { os.Exit(ExitError) })
-		return a.updateInBackground()
-	}
-	if len(os.Args) > 1 && os.Args[1] == "update" {
-		a.cleanupOldBinary()
-	} else {
-		a.AutoUpdate()
-	}
+	a.AutoUpdate()
 	return a.Run(os.Args[1:])
 }
 
