@@ -59,6 +59,28 @@ jobs:
             CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go vet ./...
           done
 
+  # The other jobs only compile for Windows. This one runs the tests there, and
+  # writes one entry to the real Credential Manager and removes it.
+  test-windows:
+    name: Test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - run: go test ./...
+      - name: Credential Manager round trip
+        # The kit uses the file when CI is set, so it is cleared for this step.
+        env:
+          CLI_KIT_TEST_KEYRING: "1"
+          CI: ""
+        run: go test -count=1 -run TestRealKeyring -v .
+
   vulncheck:
     name: govulncheck
     runs-on: ubuntu-latest
