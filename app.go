@@ -36,6 +36,9 @@ type Config struct {
 	// where to make another.
 	TokenEnv  string
 	TokenHelp string
+	// ManualUpdates turns off automatic updates, for a tool that something else
+	// keeps current. `update` still works.
+	ManualUpdates bool
 	// Operations are the app's API calls; each is a command and an MCP tool.
 	Operations []Operation
 }
@@ -63,6 +66,12 @@ type App struct {
 	// they are kept in the config file. Main sets it on macOS; New does not, so
 	// tests don't reach the real Keychain.
 	Security SecurityRunner
+
+	// StartUpdate starts the automatic update as a separate process, and TryBuild
+	// runs a downloaded build before it is installed. Main sets both; while they
+	// are nil neither happens, so tests start no processes.
+	StartUpdate func(exe string) error
+	TryBuild    func(path string) error
 
 	cfg       Config
 	commands  []*command
@@ -126,7 +135,21 @@ func (a *App) Main() int {
 	if a.Security == nil {
 		a.Security = systemSecurity()
 	}
+	if a.TryBuild == nil {
+		a.TryBuild = a.tryBuild
+	}
+	if len(os.Args) == 2 && os.Args[1] == backgroundArg {
+		// Never left behind, whatever the network does.
+		time.AfterFunc(autoUpdateLimit, func() { os.Exit(ExitError) })
+		return a.updateInBackground()
+	}
+	if a.StartUpdate == nil {
+		a.StartUpdate = startUpdate
+	}
 	a.cleanupOldBinary()
+	if len(os.Args) < 2 || os.Args[1] != "update" {
+		a.AutoUpdate()
+	}
 	return a.Run(os.Args[1:])
 }
 
