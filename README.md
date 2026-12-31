@@ -159,7 +159,8 @@ the last automatic update failed if it did.
   download, not a server someone has taken over: whoever can deploy the app can
   run code on its users' machines.
 - An app that can start without `Main`, such as one with a screen of its own,
-  calls `App.AutoUpdate()` when it starts, and sets `StartUpdate` for it.
+  calls `App.AutoUpdate()` when it starts. Its other command lines must still
+  reach `Main`, which does the work in the separate process.
 
 ## Server contract
 

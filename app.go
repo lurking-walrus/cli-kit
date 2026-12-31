@@ -67,9 +67,10 @@ type App struct {
 	// tests don't reach the real Keychain.
 	Security SecurityRunner
 
-	// StartUpdate starts the automatic update as a separate process, and TryBuild
-	// runs a downloaded build before it is installed. Main sets both; while they
-	// are nil neither happens, so tests start no processes.
+	// StartUpdate starts the automatic update as a separate process; AutoUpdate
+	// sets it. TryBuild runs a downloaded build before it is installed; Main sets
+	// it, and while it is nil the build is not run. Run uses neither, so tests
+	// start no processes.
 	StartUpdate func(exe string) error
 	TryBuild    func(path string) error
 
@@ -143,11 +144,9 @@ func (a *App) Main() int {
 		time.AfterFunc(autoUpdateLimit, func() { os.Exit(ExitError) })
 		return a.updateInBackground()
 	}
-	if a.StartUpdate == nil {
-		a.StartUpdate = startUpdate
-	}
-	a.cleanupOldBinary()
-	if len(os.Args) < 2 || os.Args[1] != "update" {
+	if len(os.Args) > 1 && os.Args[1] == "update" {
+		a.cleanupOldBinary()
+	} else {
 		a.AutoUpdate()
 	}
 	return a.Run(os.Args[1:])

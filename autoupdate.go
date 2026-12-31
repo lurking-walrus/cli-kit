@@ -97,8 +97,13 @@ func (a *App) autoUpdateOff(state updateState) string {
 
 // AutoUpdate starts a check for a newer build in a separate process, at most
 // once an hour. Main calls it. An app that can run without Main, such as one
-// with a screen of its own, calls it when it starts.
+// with a screen of its own, calls it when it starts; its main must still hand
+// other command lines to Main, which is what the separate process runs.
 func (a *App) AutoUpdate() {
+	if a.StartUpdate == nil {
+		a.StartUpdate = startUpdate
+	}
+	a.cleanupOldBinary()
 	state := a.loadUpdateState()
 	if state.From != "" && state.From != a.cfg.Version && a.StdoutTTY {
 		fmt.Fprintf(a.Stderr, "%s was updated to %s (was %s).\n", a.cfg.Name, a.cfg.Version, state.From)
@@ -106,7 +111,7 @@ func (a *App) AutoUpdate() {
 		_ = a.saveUpdateState(state)
 	}
 	since := a.Now().Sub(state.CheckedAt)
-	if a.StartUpdate == nil || a.autoUpdateOff(state) != "" || (since >= 0 && since < autoUpdateEvery) {
+	if a.autoUpdateOff(state) != "" || (since >= 0 && since < autoUpdateEvery) {
 		return
 	}
 	// Saved first, so that commands run at once start one check, and so that a
