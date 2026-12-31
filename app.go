@@ -39,6 +39,11 @@ type Config struct {
 	// ManualUpdates turns off automatic updates, for a tool that something else
 	// keeps current. `update` still works.
 	ManualUpdates bool
+	// Scopes are the permission levels the server offers, and DefaultScope the
+	// one a plain `login` asks for (empty: the first). Without Scopes nothing
+	// about them is sent, saved or shown.
+	Scopes       []Scope
+	DefaultScope string
 	// Operations are the app's API calls; each is a command and an MCP tool.
 	Operations []Operation
 }

@@ -100,6 +100,10 @@ func (a *App) buildCommands() []*command {
 		{name: "schema", Summary: "Print a command's input and output schemas",
 			Args: []arg{{Name: "command", Variadic: true}}, run: runSchema},
 	}
+	if a.hasScopes() {
+		login := commands[0]
+		login.Flags = append(login.Flags, flag{Name: "scope", Help: "permission to ask for: " + a.scopeNames() + " (default " + a.defaultScope() + ")"})
+	}
 	for _, op := range a.cfg.Operations {
 		commands = append(commands, op.command())
 	}
@@ -133,8 +137,9 @@ func writeJSON(w io.Writer, v any) {
 	w.Write(append(b, '\n'))
 }
 
-func exitCodesHelp(cli string) string {
-	return `Exit codes:
+func (a *App) exitCodesHelp() string {
+	cli := a.cfg.Name
+	text := `Exit codes:
   0  success
   1  error (server error, network, file I/O)
   2  usage: unknown command, flag or argument
@@ -144,6 +149,10 @@ func exitCodesHelp(cli string) string {
   6  signed in, but not allowed
   7  conflict: it changed or already exists
   8  rate limited: wait, then retry ("retryAfter" is in seconds)`
+	if a.hasScopes() {
+		text += "\n  9  signed in, but this sign-in lacks the permission: run `" + cli + " login --scope <scope>`"
+	}
+	return text
 }
 
 func (a *App) printHelp(inv *invocation, c *command) {
@@ -178,7 +187,7 @@ Global flags:
 Get started:  %s login
 
 %s
-`, a.envName("URL"), a.tokenHelp(), a.cfg.Name, exitCodesHelp(a.cfg.Name))
+`, a.envName("URL"), a.tokenHelp(), a.cfg.Name, a.exitCodesHelp())
 }
 
 func (a *App) tokenHelp() string {
@@ -205,6 +214,9 @@ func (a *App) helpJSON(only *command) map[string]any {
 			"4": "not found", "5": "validation failed", "6": "signed in but not allowed",
 			"7": "conflict", "8": "rate limited",
 		},
+	}
+	if a.hasScopes() {
+		out["exitCodes"].(map[string]string)["9"] = "signed in without the permission: run `" + a.cfg.Name + " login --scope <scope>`"
 	}
 	if a.cfg.TokenEnv != "" {
 		out["tokenEnv"] = a.cfg.TokenEnv

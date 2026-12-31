@@ -5,6 +5,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/). Each section is published as
 that version's GitHub Release notes.
 
+## [0.8.0]
+
+### Added
+
+- `Config.Scopes` and `Config.DefaultScope` declare the permission levels an
+  app's server offers. `login` asks for the default, or for another with
+  `--scope`, and says which. `login` and `whoami` show the scope the server says
+  it granted, and `login` says when that is less than was asked. See
+  "Permission levels" in the README.
+- Exit code 9: a 403 `insufficient_scope` from a server, in an app that declares
+  scopes. The message gives the `login` command that gets the permission. No
+  sign-in is started by itself.
+- `clikittest` has `Server.HandleScoped` and `Server.GrantOnly`, and `Check`
+  checks the declared scopes.
+
+An app that declares no scopes needs no change: it sends, saves and prints what
+it did before, and a 403 still exits 6.
+
 ## [0.7.0]
 
 ### Added

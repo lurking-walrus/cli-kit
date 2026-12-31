@@ -47,7 +47,7 @@ func pkceChallenge(verifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-func (a *App) authorizeURL(base, redirect, challenge, state, device string) string {
+func (a *App) authorizeURL(base, redirect, challenge, state, device, scope string) string {
 	q := url.Values{
 		"response_type":         {"code"},
 		"client_id":             {a.clientID()},
@@ -56,6 +56,9 @@ func (a *App) authorizeURL(base, redirect, challenge, state, device string) stri
 		"code_challenge_method": {"S256"},
 		"state":                 {state},
 		"device":                {device},
+	}
+	if scope != "" {
+		q.Set("scope", scope)
 	}
 	return base + "/cli-auth?" + q.Encode()
 }
@@ -116,7 +119,7 @@ var errUseCode = errors.New("use a typed code")
 
 // loopbackFlow listens on 127.0.0.1, opens the browser and waits for the
 // approval page to redirect back with a code.
-func (a *App) loopbackFlow(base, challenge, state, device string) (code, redirect string, err error) {
+func (a *App) loopbackFlow(base, challenge, state, device, scope string) (code, redirect string, err error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", "", errUseCode
@@ -161,7 +164,7 @@ func (a *App) loopbackFlow(base, challenge, state, device string) (code, redirec
 		_ = srv.Shutdown(ctx)
 	}()
 
-	u := a.authorizeURL(base, redirect, challenge, state, device)
+	u := a.authorizeURL(base, redirect, challenge, state, device, scope)
 	if a.OnAuthorizeURL != nil {
 		a.OnAuthorizeURL(u)
 	}
@@ -186,8 +189,8 @@ func (a *App) loopbackFlow(base, challenge, state, device string) (code, redirec
 
 // codeFlow shows a link to open on any device and reads the short code the
 // approval page shows.
-func (a *App) codeFlow(base, challenge, state, device string) (string, error) {
-	u := a.authorizeURL(base, oobRedirect, challenge, state, device)
+func (a *App) codeFlow(base, challenge, state, device, scope string) (string, error) {
+	u := a.authorizeURL(base, oobRedirect, challenge, state, device, scope)
 	if a.OnAuthorizeURL != nil {
 		a.OnAuthorizeURL(u)
 	}
@@ -221,6 +224,17 @@ func (a *App) codeFlow(base, challenge, state, device string) (string, error) {
 	return code, nil
 }
 
+// keptSignIn adds, to a `login` that changed nothing, that the sign-in there
+// was still works.
+func (a *App) keptSignIn(err error, had bool) error {
+	if !a.hasScopes() || !had {
+		return err
+	}
+	ce := toCLIError(err, a.secrets)
+	ce.Hint = "Nothing was changed: your earlier sign-in is unchanged."
+	return ce
+}
+
 func runLogin(a *App, inv *invocation) error {
 	if err := a.refuseWithToken("login"); err != nil {
 		return err
@@ -229,6 +243,11 @@ func runLogin(a *App, inv *invocation) error {
 	if err != nil {
 		return err
 	}
+	scope, err := a.requestedScope(inv)
+	if err != nil {
+		return err
+	}
+	had := s.Creds != nil
 	device := strings.TrimSpace(inv.flags["device"])
 	if device == "" {
 		device = a.defaultDevice()
@@ -242,19 +261,22 @@ func runLogin(a *App, inv *invocation) error {
 		fmt.Fprintln(a.Stderr, "No browser on this machine; signing in with a code instead.")
 		useCode = true
 	}
+	if scope != "" {
+		fmt.Fprintf(a.Stderr, "Asking for the %s permission. Approve it in the browser only if you want that.\n", a.describe(scope))
+	}
 	var code, redirect string
 	if !useCode {
-		code, redirect, err = a.loopbackFlow(s.URL, challenge, state, device)
+		code, redirect, err = a.loopbackFlow(s.URL, challenge, state, device, scope)
 		if errors.Is(err, errUseCode) {
 			useCode = true
 		} else if err != nil {
-			return err
+			return a.keptSignIn(err, had)
 		}
 	}
 	if useCode {
 		redirect = oobRedirect
-		if code, err = a.codeFlow(s.URL, challenge, state, device); err != nil {
-			return err
+		if code, err = a.codeFlow(s.URL, challenge, state, device, scope); err != nil {
+			return a.keptSignIn(err, had)
 		}
 	}
 	a.addSecret(code)
@@ -266,9 +288,9 @@ func runLogin(a *App, inv *invocation) error {
 	if err != nil {
 		var oe *oauthError
 		if errors.As(err, &oe) {
-			return &cliError{Message: "sign-in failed: " + oe.Description + " Run " + a.cfg.Name + " login again.", Status: oe.Status, code: ExitAuth}
+			return a.keptSignIn(&cliError{Message: "sign-in failed: " + oe.Description + " Run " + a.cfg.Name + " login again.", Status: oe.Status, code: ExitAuth}, had)
 		}
-		return err
+		return a.keptSignIn(err, had)
 	}
 	unlock := a.lockSignIn()
 	defer unlock()
@@ -300,11 +322,32 @@ func runLogin(a *App, inv *invocation) error {
 		User map[string]any `json:"user"`
 	}
 	_ = json.Unmarshal(out, &me)
+	granted := c.creds.Scope
+	short := scope != "" && !includesScope(granted, scope)
+	if short {
+		if granted == "" {
+			fmt.Fprintf(a.Stderr, "The server didn't say what it granted, so this sign-in may not have %q.\n", scope)
+		} else {
+			fmt.Fprintf(a.Stderr, "You asked for %q, but the server granted %q.\n", scope, granted)
+		}
+	}
 	if a.text(inv) {
 		fmt.Fprintf(a.Stdout, "Signed in to %s as %v <%v> on %s.\n", s.URL, me.User["name"], me.User["email"], device)
+		if scope != "" {
+			fmt.Fprintln(a.Stdout, a.permissionLine(granted))
+		}
 		return nil
 	}
-	writeJSON(a.Stdout, map[string]any{"signedIn": true, "url": s.URL, "user": me.User, "device": device})
+	result := map[string]any{"signedIn": true, "url": s.URL, "user": me.User, "device": device}
+	if scope != "" {
+		if granted != "" {
+			result["scope"] = granted
+		}
+		if short {
+			result["requestedScope"] = scope
+		}
+	}
+	writeJSON(a.Stdout, result)
 	return nil
 }
 
@@ -395,9 +438,16 @@ func runWhoami(a *App, inv *invocation) error {
 	}
 	if a.text(inv) {
 		fmt.Fprintf(a.Stdout, "Signed in to %s as %v <%v> on %s. The sign-in is kept in %s.\n", s.URL, me.User["name"], me.User["email"], c.creds.Device, kept)
+		if a.hasScopes() {
+			fmt.Fprintln(a.Stdout, a.permissionLine(c.creds.Scope))
+		}
 		return nil
 	}
-	writeJSON(a.Stdout, map[string]any{"url": s.URL, "urlSource": s.URLSource, "signInSource": source, "device": c.creds.Device, "user": me.User})
+	result := map[string]any{"url": s.URL, "urlSource": s.URLSource, "signInSource": source, "device": c.creds.Device, "user": me.User}
+	if a.hasScopes() && c.creds.Scope != "" {
+		result["scope"] = c.creds.Scope
+	}
+	writeJSON(a.Stdout, result)
 	return nil
 }
 

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -36,16 +37,19 @@ type Server struct {
 	accessTTL int64
 	refreshes int
 	revoked   []string
+	// scopes holds the permission level of each token that has one.
+	scopes    map[string]string
+	grantOnly string
 }
 
-type grant struct{ challenge, redirect string }
+type grant struct{ challenge, redirect, scope string }
 
 // NewServer starts a fake server for the CLI called name. The signed-in user
 // is {id: "u1", name: "Ada", email: "ada@example.com"}.
 func NewServer(t testing.TB, name string) *Server {
 	s := &Server{
 		t: t, clientID: name + "-cli", mux: http.NewServeMux(),
-		codes: map[string]grant{}, access: map[string]bool{}, refresh: map[string]bool{},
+		codes: map[string]grant{}, access: map[string]bool{}, refresh: map[string]bool{}, scopes: map[string]string{},
 		user:      map[string]any{"id": "u1", "name": "Ada", "email": "ada@example.com", "emailVerified": true},
 		accessTTL: 3600,
 	}
@@ -73,6 +77,30 @@ func (s *Server) Handle(pattern string, h http.HandlerFunc) {
 		}
 		h(w, r)
 	})
+}
+
+// HandleScoped adds a route that also needs a permission level. A live token
+// without it gets 403 insufficient_scope (RFC 6750).
+func (s *Server) HandleScoped(pattern, scope string, h http.HandlerFunc) {
+	s.Handle(pattern, func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		has := s.scopes[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+		s.mu.Unlock()
+		if !slices.Contains(strings.Fields(has), scope) {
+			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+scope+`"`)
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"error":"This sign-in may not do that","code":"insufficient_scope"}`)
+			return
+		}
+		h(w, r)
+	})
+}
+
+// GrantOnly makes every later approval grant this scope, whatever is asked for.
+func (s *Server) GrantOnly(scope string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.grantOnly = scope
 }
 
 // User returns a field of the signed-in user.
@@ -111,7 +139,11 @@ func (s *Server) Approve(u string) (code, redirect, state string) {
 	defer s.mu.Unlock()
 	s.n++
 	code = fmt.Sprintf("CODE-%04d", s.n)
-	s.codes[code] = grant{challenge: q.Get("code_challenge"), redirect: q.Get("redirect_uri")}
+	scope := q.Get("scope")
+	if s.grantOnly != "" {
+		scope = s.grantOnly
+	}
+	s.codes[code] = grant{challenge: q.Get("code_challenge"), redirect: q.Get("redirect_uri"), scope: scope}
 	return code, q.Get("redirect_uri"), q.Get("state")
 }
 
@@ -119,13 +151,16 @@ func (s *Server) Approve(u string) (code, redirect, state string) {
 func (s *Server) Issue() (access, refresh string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.issue()
+	return s.issue("")
 }
 
-func (s *Server) issue() (string, string) {
+func (s *Server) issue(scope string) (string, string) {
 	s.n++
 	a, r := fmt.Sprintf("clia_access_%04d_xxxxxxxxxxxxxxxxxxxx", s.n), fmt.Sprintf("clir_refresh_%04d_xxxxxxxxxxxxxxxxxx", s.n)
 	s.access[a], s.refresh[r] = true, true
+	if scope != "" {
+		s.scopes[a], s.scopes[r] = scope, scope
+	}
 	return a, r
 }
 
@@ -171,6 +206,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		oauthErr(w, "Unknown client.")
 		return
 	}
+	scope := ""
 	switch body["grant_type"] {
 	case "authorization_code":
 		g, ok := s.codes[body["code"]]
@@ -180,20 +216,26 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 			oauthErr(w, "The code is invalid, expired or already used.")
 			return
 		}
+		scope = g.scope
 	case "refresh_token":
 		if !s.refresh[body["refresh_token"]] {
 			oauthErr(w, "Sign-in expired or was revoked.")
 			return
 		}
+		scope = s.scopes[body["refresh_token"]]  // a refresh never changes it
 		delete(s.refresh, body["refresh_token"]) // rotation
 		s.refreshes++
 	default:
 		oauthErr(w, "unsupported")
 		return
 	}
-	access, refresh := s.issue()
-	_ = json.NewEncoder(w).Encode(map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": s.accessTTL,
-		"refresh_token": refresh, "refresh_expires_in": 90 * 24 * 3600})
+	access, refresh := s.issue(scope)
+	reply := map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": s.accessTTL,
+		"refresh_token": refresh, "refresh_expires_in": 90 * 24 * 3600}
+	if scope != "" {
+		reply["scope"] = scope
+	}
+	_ = json.NewEncoder(w).Encode(reply)
 }
 
 func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {

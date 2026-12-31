@@ -20,6 +20,7 @@ const (
 	ExitForbidden   = 6 // signed in, but not allowed (403)
 	ExitConflict    = 7 // it changed or already exists (409, 412)
 	ExitRateLimited = 8 // too many requests (429)
+	ExitScope       = 9 // signed in, but without the permission level (403 insufficient_scope)
 )
 
 // cliError is every error the CLI reports. In JSON mode it is printed to

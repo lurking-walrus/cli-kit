@@ -2,6 +2,7 @@ package clikittest
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,6 +14,8 @@ var (
 	wordPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 	envPattern  = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 	toolPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	// Goes into a command people are told to run, so no spaces or shell characters.
+	scopePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]*$`)
 )
 
 // reserved are the global flags; a parameter with one of these names would
@@ -38,6 +41,9 @@ func Check(t *testing.T, cfg clikit.Config) {
 		t.Error("Title is empty")
 	}
 	checkOperations(t, cfg)
+	for _, problem := range scopeProblems(cfg) {
+		t.Error(problem)
+	}
 
 	s := NewServer(t, cfg.Name)
 	c := NewCLI(t, cfg, nil)
@@ -135,6 +141,25 @@ func checkTokenEnv(t *testing.T, cfg clikit.Config) {
 	if len(c.SavedConfig()) != 0 {
 		t.Error("a config file was written")
 	}
+}
+
+// scopeProblems lists what is wrong with an app's declared permission levels.
+func scopeProblems(cfg clikit.Config) []string {
+	var problems []string
+	seen := map[string]bool{}
+	for _, s := range cfg.Scopes {
+		if !scopePattern.MatchString(s.Name) || seen[s.Name] {
+			problems = append(problems, fmt.Sprintf("Scopes: invalid or duplicate name %q", s.Name))
+		}
+		if s.Allows == "" {
+			problems = append(problems, fmt.Sprintf("Scopes: %q needs Allows, to tell people what they are asked to approve", s.Name))
+		}
+		seen[s.Name] = true
+	}
+	if cfg.DefaultScope != "" && !seen[cfg.DefaultScope] {
+		problems = append(problems, fmt.Sprintf("DefaultScope %q is not in Scopes", cfg.DefaultScope))
+	}
+	return problems
 }
 
 // requireRefused runs every operation, with a placeholder for each parameter,
